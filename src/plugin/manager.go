@@ -94,6 +94,52 @@ func (m *Manager) Get(id string) (Manifest, bool) {
 	return Manifest{}, false
 }
 
+// ReadSource returns the manifest and full raw source file (.bar / .mjs / .ts) of an installed plugin.
+func (m *Manager) ReadSource(id string) (Manifest, string, error) {
+	manifest, ok := m.Get(id)
+	if !ok {
+		return Manifest{}, "", fmt.Errorf("插件 %q 未安装", id)
+	}
+	raw, err := os.ReadFile(filepath.Join(m.dir, manifest.File))
+	if err != nil {
+		return Manifest{}, "", err
+	}
+	return manifest, string(raw), nil
+}
+
+// SaveSource validates, compiles, and persists a raw plugin source string (.bar, .mjs, .js, or .ts).
+func (m *Manager) SaveSource(filename, rawSource, originURL, author string) (Manifest, error) {
+	if strings.TrimSpace(rawSource) == "" {
+		return Manifest{}, errors.New("插件源码不能为空")
+	}
+	if strings.TrimSpace(filename) == "" {
+		if strings.HasPrefix(strings.TrimSpace(rawSource), "<bar") {
+			filename = "plugin.bar"
+		} else {
+			filename = "plugin.mjs"
+		}
+	}
+	return m.installSingle(filename, []byte(rawSource), originURL, author, "")
+}
+
+// Reload reloads installed.json from disk (used when external MCP tools update the plugin folder).
+func (m *Manager) Reload() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.plugins = nil
+	if m.dir == "" {
+		return
+	}
+	data, err := os.ReadFile(m.manifestFile())
+	if err != nil {
+		return
+	}
+	var list []Manifest
+	if json.Unmarshal(data, &list) == nil {
+		m.plugins = list
+	}
+}
+
 // Remove uninstalls a plugin and deletes its cached script file.
 func (m *Manager) Remove(id string) error {
 	m.mu.Lock()

@@ -1,6 +1,6 @@
 name: AcayFlower
 id: com.mcxen.acayflower
-version: 0.1.0
+version: 0.2.0
 dev:
   target: native
 build:

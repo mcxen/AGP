@@ -372,6 +372,39 @@ func TestArrangeExplicitPluginGroups(t *testing.T) {
 	}
 }
 
+func TestPluginMarketAndMCPPanel(t *testing.T) {
+	var client *app
+	testApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		client = newApp(cx, filepath.Join(t.TempDir(), "library.json"))
+		return client.layout()
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Dark: false}), nsgotest.Size(1280, 800))
+
+	// Open the unified Plugin Market & MCP dialog and verify all 4 tabs mount cleanly.
+	testApp.Post(func() { client.show("plugins") })
+	testApp.Settle()
+
+	added, err := client.addMarketSource("My Market", "https://market.example.com")
+	if err != nil {
+		t.Fatalf("addMarketSource: %v", err)
+	}
+	if len(client.marketSources()) != 3 {
+		t.Fatalf("expected 3 market sources (2 default + 1 custom), got %d", len(client.marketSources()))
+	}
+
+	// Switch to Upload tab and MCP tab without crashing.
+	testApp.Post(func() { client.pluginTabSig.Set(2) })
+	testApp.Settle()
+	testApp.Post(func() { client.pluginTabSig.Set(3) })
+	testApp.Settle()
+
+	if err := client.removeMarketSource(added.ID); err != nil {
+		t.Fatalf("removeMarketSource: %v", err)
+	}
+	if len(client.marketSources()) != 2 {
+		t.Fatalf("expected 2 market sources after removal, got %d", len(client.marketSources()))
+	}
+}
+
 func BenchmarkDiffuse(b *testing.B) {
 	src := image.NewRGBA(image.Rect(0, 0, 128, 128))
 	for i := 0; i < len(src.Pix); i += 4 {

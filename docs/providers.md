@@ -12,6 +12,19 @@ AcayFlower 内置纯 Go JS 沙箱（`src/plugin`，全平台零 C 依赖），�
 - 支持任意 `http://` / `https://` 站点、跨域名 CDN 媒体与重定向，自带并发控制与退避重试。
 - 文章/帖子按媒体组懒加载（`source.GroupExpander`）：上下切换媒体组，左右切换组内图片与视频（底部自动显示 N 条分段进度横线），远程视频通过本机回环 Range 代理透传 `Referer`。
 
+## 插件市场、自定义插件源与上传（兼容 ScriptBoard 协议）
+
+在应用内打开「插件市场与 MCP」弹窗（或 iOS 原生页面）：
+- **插件市场**：内置 `MoeJS 媒体插件库` 与 `ScriptBoard 开放市场`，支持搜索与一键安装/更新。
+- **自定义插件源**：支持添加任意公开 GitHub 仓库（`https://github.com/owner/repo`）、静态 `index.json` / `sources.json` 地址，或自建开放市场网关（实现 `GET /api/market/index`、`GET /api/market/widgets/{id}`、`POST /api/market/publish`）。
+- **上传插件**：支持从已安装插件一键填充或直接粘贴 `.bar` / `.mjs` 源码，通过 `POST /api/market/publish` 免登录发布到目标开放市场网关。
+
+## 内置 MCP 接口（HTTP `/mcp` 与 `--mcp-stdio`）
+
+- **HTTP 模式**：在「插件市场与 MCP → MCP 接口」开启内置 HTTP 服务器（默认 `http://127.0.0.1:19830/mcp`，可选局域网、只读模式与 Bearer 密钥），提供一键复制 Claude Code CLI、HTTP JSON、Stdio JSON 与完整 AI 提示词。
+- **Stdio 模式**：使用 `AcayFlower --mcp-stdio` 启动标准 JSON-RPC 2.0 MCP 服务。
+- **工具集**：`plugin_guide`、`plugin_list`、`plugin_get`、`plugin_check`、`plugin_save`、`plugin_install`、`plugin_delete`、`plugin_open`、`market_sources_list`、`market_source_add`、`market_source_remove`、`market_browse`、`market_install`、`market_publish`。
+
 ## 通过 JSON 接入短剧
 
 平台可以在 HTTPS 地址返回 UTF-8 JSON，也可以让用户下载一个本地 JSON 文件。选择「短剧订阅」载入。平台无需发布可执行代码。

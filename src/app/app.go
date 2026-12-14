@@ -52,10 +52,13 @@ type app struct {
 
 	rowSig      *core.Signal[int]
 	colSig      *core.Signal[int]
-	listRev     *core.Signal[int]
-	sourceRev   *core.Signal[int]
-	pluginRev   *core.Signal[int]
-	favRev      *core.Signal[int]
+	listRev      *core.Signal[int]
+	sourceRev    *core.Signal[int]
+	pluginRev    *core.Signal[int]
+	marketRev    *core.Signal[int]
+	mcpRev       *core.Signal[int]
+	pluginTabSig *core.Signal[int]
+	favRev       *core.Signal[int]
 	panelSig    *core.Signal[string]
 	filterSig   *core.Signal[string]
 	searchSig   *core.Signal[string]
@@ -108,6 +111,10 @@ type app struct {
 	pluginInstallInput  string
 	pluginCreatorInputs map[string]string
 	expandingGroups     map[string]bool
+	market              marketState
+	mcp                 mcpRunner
+	mcpPortInput        string
+	mcpPublicInput      string
 	provider            int
 	generation     uint64
 	exifCache      map[string]time.Time
@@ -132,7 +139,15 @@ func WindowOptions() []nsgo.Option {
 	return options
 }
 
-func Run() { nsgo.Run(Root, WindowOptions()...) }
+func Run() {
+	for _, arg := range os.Args[1:] {
+		if arg == "--mcp-stdio" {
+			RunMCPStdio()
+			return
+		}
+	}
+	nsgo.Run(Root, WindowOptions()...)
+}
 
 func Root(cx *core.Scope) core.Node {
 	root := cx.DataDir()
@@ -205,6 +220,9 @@ func newApp(cx *core.Scope, config string) *app {
 		listRev:             core.NewSignal(cx, 0),
 		sourceRev:           core.NewSignal(cx, 0),
 		pluginRev:           core.NewSignal(cx, 0),
+		marketRev:           core.NewSignal(cx, 0),
+		mcpRev:              core.NewSignal(cx, 0),
+		pluginTabSig:        core.NewSignal(cx, 0),
 		favRev:              core.NewSignal(cx, 0),
 		panelSig:    core.NewSignal(cx, ""),
 		filterSig:   core.NewSignal(cx, ""),
@@ -320,7 +338,12 @@ func newApp(cx *core.Scope, config string) *app {
 		}
 	})
 
+	if client.prefs.MCP.Enabled {
+		client.applyMCP()
+	}
+
 	cx.Cleanup(func() {
+		client.mcp.stop()
 		client.saveResume()
 		if client.scanCancel != nil {
 			client.scanCancel()

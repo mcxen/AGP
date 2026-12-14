@@ -2439,7 +2439,7 @@ func (client *app) dialogs() core.Node {
 				"folders": "文件夹",
 				"smb":     "连接 SMB 服务器",
 				"drama":   "短剧目录订阅",
-				"plugins": "MoeJS 插件",
+				"plugins": "插件市场与 MCP",
 				"help":    "键盘与手势指南",
 				"queue":   "播放列表",
 				"sort":    "播放与文件夹设置",
@@ -2453,8 +2453,12 @@ func (client *app) dialogs() core.Node {
 			if client.compact.Get() {
 				return core.Style{}
 			}
+			maxW := core.Points(476)
+			if client.panelSig.Get() == "plugins" {
+				maxW = 560
+			}
 			return client.modalSurfaceStyle(18).Merge(core.Style{
-				MaxWidth: core.Pt(476),
+				MaxWidth: core.Pt(maxW),
 			})
 		},
 		Children: []core.Node{
@@ -2928,162 +2932,6 @@ func (client *app) dramaDialogBody() core.Node {
 			},
 		),
 	)
-}
-
-func (client *app) pluginsDialogBody() core.Node {
-	colors := ui.ColorsOf(client.cx)
-
-	installBox := box(
-		core.Style{Gap: 10},
-		ui.Input{
-			Placeholder:  "粘贴 .bar / .mjs / index.json 的 HTTPS 地址或本地路径",
-			DefaultValue: client.pluginInstallInput,
-			OnChange:     func(v string) { client.pluginInstallInput = v },
-			Style:        core.Style{Height: core.Pt(38)},
-		},
-		box(
-			core.Style{Direction: core.Row, Gap: 8},
-			ui.Button{
-				Text:    "安装插件",
-				Icon:    lucide.Sparkles,
-				Variant: ui.ButtonPrimary,
-				Flex:    1,
-				OnPress: func() { client.installPluginLocation(client.pluginInstallInput) },
-			},
-			ui.Button{
-				Text:    "导入本地文件",
-				Icon:    lucide.FolderOpen,
-				Variant: ui.ButtonSecondary,
-				OnPress: client.pickPluginFile,
-			},
-		),
-	)
-
-	listNode := core.Dynamic(func(*core.Scope) core.Node {
-		_ = client.pluginRev.Get()
-		installed := client.plugins.List()
-		if len(installed) == 0 {
-			return core.View{
-				Style: core.Style{
-					Padding:      core.Symmetric(18, 14),
-					CornerRadius: 12,
-					BorderWidth:  1,
-					AlignItems:   core.AlignCenter,
-					Gap:          6,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Background:  colors.Inset(),
-						BorderColor: colors.Line(),
-					}
-				},
-				Children: []core.Node{
-					ui.Text("尚未安装 MoeJS 媒体插件", 13.5, ui.Semibold, colors.Text),
-					core.Text{
-						Content:   "支持直接拖入或导入 widget.bar、.mjs / .ts 适配器，以及 moejs-media-plugins 的 index.json / sources.json。",
-						Style:     core.Style{FontSize: 12, TextAlign: core.TextAlignCenter, LineHeight: 18},
-						StyleFunc: ui.Colored(colors.Muted),
-					},
-				},
-			}
-		}
-
-		var cards []core.Node
-		for _, item := range installed {
-			p := item
-			inputSpec := p.DefaultInput()
-			initial := client.pluginCreatorInputs[p.ID]
-			if initial == "" {
-				initial = inputSpec.Default
-				client.pluginCreatorInputs[p.ID] = initial
-			}
-
-			metaParts := []string{}
-			if p.Version != "" {
-				metaParts = append(metaParts, "v"+p.Version)
-			}
-			if len(p.Origins) > 0 {
-				metaParts = append(metaParts, strings.Join(p.Origins, ", "))
-			}
-
-			var cardRows []core.Node
-			cardRows = append(cardRows, box(
-				core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-				ui.Icon(lucide.Sparkles, 16, colors.Accent),
-				title(client.cx, p.Name, 14.5, colors.Text),
-				box(fill),
-				pillIcon(client.cx, "卸载插件", lucide.X, nil, colors.Muted, func() { client.removePlugin(p.ID) }),
-			))
-			if len(metaParts) > 0 {
-				cardRows = append(cardRows, core.Text{
-					Content:       strings.Join(metaParts, " · "),
-					MaxLines:      1,
-					EllipsizeMode: core.EllipsizeTail,
-					Style:         core.Style{FontSize: 11.5},
-					StyleFunc:     ui.Colored(colors.Muted),
-				})
-			}
-			if p.Description != "" {
-				cardRows = append(cardRows, core.Text{
-					Content:   p.Description,
-					MaxLines:  2,
-					Style:     core.Style{FontSize: 12, LineHeight: 17},
-					StyleFunc: ui.Colored(colors.Muted),
-				})
-			}
-			cardRows = append(cardRows,
-				ui.Input{
-					Placeholder:  inputSpec.Label,
-					DefaultValue: initial,
-					OnChange:     func(v string) { client.pluginCreatorInputs[p.ID] = v },
-					Style:        core.Style{Height: core.Pt(36)},
-				},
-				ui.Button{
-					Text:    "打开刷播",
-					Icon:    lucide.Play,
-					Variant: ui.ButtonPrimary,
-					Style:   core.Style{Width: core.Pct(100)},
-					OnPress: func() {
-						client.openPlugin(p.ID, client.pluginCreatorInputs[p.ID])
-					},
-				},
-			)
-
-			cards = append(cards, core.View{
-				TestID: "plugin-card-" + p.ID,
-				Style: core.Style{
-					Padding:      core.All(12),
-					CornerRadius: 12,
-					BorderCurve:  core.BorderCurveContinuous,
-					BorderWidth:  1,
-					Gap:          8,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Background:  colors.Raised(),
-						BorderColor: colors.Border(),
-					}
-				},
-				Children: cardRows,
-			})
-		}
-		return core.View{Style: core.Style{Gap: 10}, Children: cards}
-	})
-
-	content := core.View{
-		Style: core.Style{Gap: 14},
-		Children: []core.Node{
-			installBox,
-			listNode,
-		},
-	}
-	if mobile.IsAvailable(client.cx) {
-		return content
-	}
-	return core.Scroll{
-		Style:    core.Style{MaxHeight: core.Pt(480)},
-		Children: []core.Node{content},
-	}
 }
 
 func (client *app) helpDialogBody() core.Node {

@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/mcxen/AGP/src/plugin"
 	"github.com/mcxen/AGP/src/source"
 )
 
@@ -23,21 +24,40 @@ type rule struct {
 	Last                            string
 }
 
+type mcpSettings struct {
+	Enabled   bool   `json:"enabled"`
+	Port      int    `json:"port,omitempty"`
+	LAN       bool   `json:"lan,omitempty"`
+	ReadOnly  bool   `json:"read_only,omitempty"`
+	Key       string `json:"key,omitempty"`
+	PublicURL string `json:"public_url,omitempty"`
+}
+
+func (m mcpSettings) portOrDefault() int {
+	if m.Port >= 1024 && m.Port <= 65535 {
+		return m.Port
+	}
+	return 19830
+}
+
 type preferences struct {
-	Folders     map[string]rule
-	Favorites   map[string]bool
-	History     []string
-	Local       []string
-	Resume      map[string]float64
-	Volume      float64
-	Rate        float64
-	Loop        *bool
-	AutoHide    *bool
-	Enhance     int
-	FitCover    bool
-	GridMode    bool
-	HideLibrary bool
-	HideQueue   bool
+	Folders       map[string]rule
+	Favorites     map[string]bool
+	History       []string
+	Local         []string
+	Resume        map[string]float64
+	Volume        float64
+	Rate          float64
+	Loop          *bool
+	AutoHide      *bool
+	Enhance       int
+	FitCover      bool
+	GridMode      bool
+	HideLibrary   bool
+	HideQueue     bool
+	MarketSources []plugin.MarketSource `json:"market_sources,omitempty"`
+	ActiveMarket  string                `json:"active_market,omitempty"`
+	MCP           mcpSettings           `json:"mcp,omitempty"`
 }
 
 func boolPtr(v bool) *bool { return &v }
