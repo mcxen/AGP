@@ -180,6 +180,7 @@ func (client *app) installMenus() {
 					{Label: "选择视频和图片…", Icon: menuIcon(lucide.Film()), OnSelect: func() { client.pickFiles(false) }},
 					{Label: "连接 SMB 服务器…", Icon: menuIcon(lucide.HardDrive()), OnSelect: func() { client.show("smb") }},
 					{Label: "短剧目录订阅…", Icon: menuIcon(lucide.Clapperboard()), OnSelect: func() { client.show("drama") }},
+					{Label: "MoeJS 媒体插件…", Icon: menuIcon(lucide.Sparkles()), OnSelect: func() { client.show("plugins") }},
 					{Separator: true},
 					{Label: "刷新当前目录", Icon: menuIcon(lucide.RefreshCw()), Shortcut: "mod+r", Disabled: client.store == nil, OnSelect: func() {
 						if client.store != nil {

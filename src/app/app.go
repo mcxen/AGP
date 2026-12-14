@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mcxen/AGP/src/plugin"
 	"github.com/mcxen/AGP/src/source"
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/base"
@@ -45,6 +46,7 @@ type app struct {
 	cx       *core.Scope
 	engine   *engine
 	thumbs   *thumbPool
+	plugins  *plugin.Manager
 	toaster  *ui.Toaster
 	queueRef core.Ref
 
@@ -52,6 +54,7 @@ type app struct {
 	colSig      *core.Signal[int]
 	listRev     *core.Signal[int]
 	sourceRev   *core.Signal[int]
+	pluginRev   *core.Signal[int]
 	favRev      *core.Signal[int]
 	panelSig    *core.Signal[string]
 	filterSig   *core.Signal[string]
@@ -100,9 +103,12 @@ type app struct {
 	wheelY         float64
 	wheelAt        time.Time
 	wheelClaim     bool
-	form           [5]string
-	subscription   string
-	provider       int
+	form                [5]string
+	subscription        string
+	pluginInstallInput  string
+	pluginCreatorInputs map[string]string
+	expandingGroups     map[string]bool
+	provider            int
 	generation     uint64
 	exifCache      map[string]time.Time
 	exifGen        uint64
@@ -194,11 +200,12 @@ func newApp(cx *core.Scope, config string) *app {
 		cx:          cx,
 		config:      config,
 		prefs:       prefs,
-		rowSig:      core.NewSignal(cx, 0),
-		colSig:      core.NewSignal(cx, 0),
-		listRev:     core.NewSignal(cx, 0),
-		sourceRev:   core.NewSignal(cx, 0),
-		favRev:      core.NewSignal(cx, 0),
+		rowSig:              core.NewSignal(cx, 0),
+		colSig:              core.NewSignal(cx, 0),
+		listRev:             core.NewSignal(cx, 0),
+		sourceRev:           core.NewSignal(cx, 0),
+		pluginRev:           core.NewSignal(cx, 0),
+		favRev:              core.NewSignal(cx, 0),
 		panelSig:    core.NewSignal(cx, ""),
 		filterSig:   core.NewSignal(cx, ""),
 		searchSig:   core.NewSignal(cx, ""),
@@ -217,11 +224,14 @@ func newApp(cx *core.Scope, config string) *app {
 		mobileTab:   core.NewSignal(cx, 0),
 		mobileNav:   base.NewNav(cx, "tabs"),
 		toaster:     ui.NewToaster(cx),
-		thumbs:      newThumbPool(cx, 3, 256),
-		seed:        maphash.MakeSeed(),
-		dir:         ".",
-		exifCache:   make(map[string]time.Time),
-		aspectCache: make(map[string]float64),
+		thumbs:              newThumbPool(cx, 3, 256),
+		plugins:             plugin.NewManager(filepath.Join(filepath.Dir(config), "plugins")),
+		seed:                maphash.MakeSeed(),
+		dir:                 ".",
+		exifCache:           make(map[string]time.Time),
+		aspectCache:         make(map[string]float64),
+		pluginCreatorInputs: make(map[string]string),
+		expandingGroups:     make(map[string]bool),
 	}
 
 	client.thumbs.onAspect = func(path string, w, h int) {
@@ -387,7 +397,7 @@ func (client *app) show(panel string) {
 			client.mobileNav.PopToRoot()
 			client.mobileTab.Set(3)
 			return
-		case "folders", "smb", "drama", "sort", "help":
+		case "folders", "smb", "drama", "plugins", "sort", "help":
 			client.mobileNav.Push(panel)
 			return
 		}
@@ -431,7 +441,18 @@ func (client *app) openPath(name string) {
 	}
 	var target string
 	if info, err := os.Stat(name); err == nil && !info.IsDir() {
-		if strings.EqualFold(filepath.Ext(name), ".json") {
+		ext := strings.ToLower(filepath.Ext(name))
+		switch ext {
+		case ".bar", ".mjs", ".js", ".ts":
+			client.installPluginLocation(name)
+			return
+		case ".json":
+			if data, err := os.ReadFile(name); err == nil {
+				if _, pErr := plugin.ParseIndex(data, name); pErr == nil {
+					client.installPluginLocation(name)
+					return
+				}
+			}
 			client.importCatalog(name)
 			return
 		}
@@ -506,6 +527,7 @@ func (client *app) scan(store source.Source, dir string) {
 				return
 			}
 			client.generation++
+			client.expandingGroups = make(map[string]bool)
 			client.thumbs.Reset()
 			client.engine.imgCache.Clear()
 			client.store = store
@@ -940,10 +962,96 @@ func (client *app) play() {
 		client.engine.clear()
 		return
 	}
+	if item.Lazy && item.Group != "" {
+		client.ensureGroupExpanded(client.pos.Row)
+	}
 	client.engine.switchTo(client.playbackKey(item), item)
 	client.wakeHUD()
 	// Smoothly scroll the virtualized queue list so the active item stays comfortably in view.
 	client.queueRef.ScrollToIndexAt(client.pos.Row, 0.35, 0, true)
+}
+
+// ensureGroupExpanded lazily expands a MoeJS article/post group via source.GroupExpander
+// and swaps the group slice in-place without interrupting browsing.
+func (client *app) ensureGroupExpanded(row int) {
+	if row < 0 || row >= len(client.groups) || len(client.groups[row]) == 0 {
+		return
+	}
+	first := client.groups[row][0]
+	if !first.Lazy || first.Group == "" {
+		return
+	}
+	expander, ok := client.store.(source.GroupExpander)
+	if !ok {
+		return
+	}
+	gen := client.generation
+	gid := first.Group
+	if client.expandingGroups[gid] {
+		return
+	}
+	client.expandingGroups[gid] = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		items, err := expander.ExpandGroup(ctx, gid)
+		client.cx.Post(func() {
+			if gen != client.generation {
+				return
+			}
+			delete(client.expandingGroups, gid)
+			if err != nil {
+				if row == client.pos.Row {
+					client.toast(ui.ToastError, "解析媒体组失败", err.Error())
+				}
+				return
+			}
+			if len(items) == 0 {
+				return
+			}
+			// Locate the matching group row cleanly (even if list changed).
+			targetRow := -1
+			if row >= 0 && row < len(client.groups) && len(client.groups[row]) > 0 && client.groups[row][0].Group == gid {
+				targetRow = row
+			} else {
+				for i := range client.groups {
+					if len(client.groups[i]) > 0 && client.groups[i][0].Group == gid {
+						targetRow = i
+						break
+					}
+				}
+			}
+			if targetRow < 0 {
+				return
+			}
+			client.groups[targetRow] = group(items)
+			// Keep flat items slice synchronized for search/filter rebuilds.
+			updated := make([]source.Item, 0, len(client.items)+len(items))
+			replaced := false
+			for _, it := range client.items {
+				if it.Group == gid {
+					if !replaced {
+						updated = append(updated, items...)
+						replaced = true
+					}
+					continue
+				}
+				updated = append(updated, it)
+			}
+			client.items = updated
+			client.bumpList()
+			if client.pos.Row == targetRow {
+				if client.pos.Column >= len(items) {
+					client.pos.Column = 0
+				}
+				client.colSig.Set(client.pos.Column)
+				cur := client.selected()
+				if cur.ID != "" {
+					client.engine.switchTo(client.playbackKey(cur), cur)
+				}
+			}
+		})
+	}()
 }
 
 func (client *app) presented() {
@@ -984,6 +1092,9 @@ func (client *app) presented() {
 		}
 		if next != client.pos {
 			nextItem := next.item(client.groups)
+			if nextItem.Lazy && nextItem.Group != "" {
+				client.ensureGroupExpanded(next.Row)
+			}
 			client.engine.preload(client.playbackKey(nextItem), nextItem)
 		}
 	})
@@ -1416,6 +1527,72 @@ func (client *app) importCatalog(name string) {
 		defer input.Close()
 		return source.Import(input, name)
 	})
+}
+
+func (client *app) bumpPlugins() {
+	client.pluginRev.Update(func(v int) int { return v + 1 })
+}
+
+func (client *app) installPluginLocation(raw string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		client.toast(ui.ToastWarning, "请输入插件路径或 HTTPS 地址", "")
+		return
+	}
+	client.toast(ui.ToastInfo, "正在安装 MoeJS 插件…", "")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		installed, err := client.plugins.InstallLocation(ctx, raw, false)
+		client.cx.Post(func() {
+			if err != nil {
+				client.toast(ui.ToastError, "安装插件失败", err.Error())
+				return
+			}
+			client.pluginInstallInput = ""
+			client.bumpPlugins()
+			names := make([]string, 0, len(installed))
+			for _, p := range installed {
+				names = append(names, p.Name)
+			}
+			client.toast(ui.ToastSuccess, fmt.Sprintf("已安装 %d 个插件", len(installed)), strings.Join(names, "、"))
+			if client.panelSig.GetUntracked() == "" {
+				client.show("plugins")
+			}
+		})
+	}()
+}
+
+func (client *app) pickPluginFile() {
+	client.cx.PickFiles(core.PickFilesOptions{
+		Title: "选择 MoeJS 插件 (.bar / .mjs / .ts / index.json)",
+		Types: []string{".bar", ".mjs", ".js", ".ts", ".json"},
+	}, func(files []core.File, err error) {
+		if err != nil {
+			client.toast(ui.ToastError, "选择插件失败", err.Error())
+			return
+		}
+		if len(files) == 0 {
+			return
+		}
+		client.installPluginLocation(files[0].Path)
+	})
+}
+
+func (client *app) openPlugin(id, creatorURL string) {
+	client.connect(func(ctx context.Context) (source.Source, error) {
+		return client.plugins.Open(ctx, id, creatorURL, plugin.OpenOptions{})
+	})
+}
+
+func (client *app) removePlugin(id string) {
+	if err := client.plugins.Remove(id); err != nil {
+		client.toast(ui.ToastError, "卸载插件失败", err.Error())
+		return
+	}
+	delete(client.pluginCreatorInputs, id)
+	client.bumpPlugins()
+	client.toast(ui.ToastInfo, "已卸载插件", id)
 }
 
 func (client *app) connect(open func(context.Context) (source.Source, error)) {

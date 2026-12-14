@@ -584,6 +584,7 @@ func (client *app) mobileLayout() core.Node {
 			"folders": "文件夹",
 			"smb":     "连接 SMB 服务器",
 			"drama":   "短剧目录订阅",
+			"plugins": "MoeJS 插件",
 			"sort":    "播放与文件夹设置",
 			"help":    "手势与快捷键",
 		}[route]
@@ -596,6 +597,8 @@ func (client *app) mobileLayout() core.Node {
 			body = client.smbDialogBody()
 		case "drama":
 			body = client.dramaDialogBody()
+		case "plugins":
+			body = client.pluginsDialogBody()
 		case "sort":
 			body = client.sortDialogBody()
 		case "help":
@@ -888,6 +891,7 @@ func (client *app) sidebar() core.Node {
 			ui.MenuSeparator{},
 			ui.MenuItem{Text: "连接 SMB 服务器…", Icon: lucide.HardDrive, OnSelect: func() { client.show("smb") }},
 			ui.MenuItem{Text: "短剧目录订阅 / JSON…", Icon: lucide.Clapperboard, OnSelect: func() { client.show("drama") }},
+			ui.MenuItem{Text: "MoeJS 媒体插件 (.bar / .mjs)…", Icon: lucide.Sparkles, OnSelect: func() { client.show("plugins") }},
 		},
 	}
 
@@ -1500,12 +1504,12 @@ func (client *app) tiktokBottomBar() core.Node {
 			if item.ID == "" || client.focus.Get() {
 				return false
 			}
-			// Always show photo progress lines on multi-photo sets; show video scrubber when HUD visible.
-			if item.Kind == source.Image {
-				row := client.rowSig.Get()
-				return row >= 0 && row < len(client.groups) && len(client.groups[row]) > 1
+			// Always show segmented horizontal bars on multi-item groups; show video scrubber when HUD visible.
+			row := client.rowSig.Get()
+			if row >= 0 && row < len(client.groups) && len(client.groups[row]) > 1 {
+				return true
 			}
-			return client.hudVisible.Get()
+			return item.Kind == source.Video && client.hudVisible.Get()
 		},
 		Then: func(*core.Scope) core.Node {
 			return core.View{
@@ -1534,14 +1538,11 @@ func (client *app) tiktokBottomBar() core.Node {
 							return nil
 						}
 
-						// Multi-photo carousel: N photos -> N horizontal progress lines at bottom.
-						if item.Kind == source.Image {
-							if row < 0 || row >= len(client.groups) || len(client.groups[row]) <= 1 {
-								return nil
-							}
+						// Build N horizontal progress lines whenever the group has >1 item (photo sets or MoeJS media groups).
+						var groupBars core.Node
+						if row >= 0 && row < len(client.groups) && len(client.groups[row]) > 1 {
 							batch := client.groups[row]
 							total := len(batch)
-							// Keep bars crisp even for huge albums (>24 photos).
 							const maxBars = 24
 							start, end := 0, total
 							if total > maxBars {
@@ -1580,7 +1581,7 @@ func (client *app) tiktokBottomBar() core.Node {
 									},
 								})
 							}
-							return core.View{
+							groupBars = core.View{
 								TestID: "photo-bars",
 								Style: core.Style{
 									Direction:  core.Row,
@@ -1591,14 +1592,16 @@ func (client *app) tiktokBottomBar() core.Node {
 							}
 						}
 
-						// Video item: ultra-thin single bottom seek bar.
 						if item.Kind != source.Video {
-							return nil
+							return groupBars
+						}
+						if !client.hudVisible.Get() {
+							return groupBars
 						}
 						eng := client.engine
 						buf := eng.shown()
 						if buf == nil || buf.key != eng.target || buf.kind != source.Video {
-							return nil
+							return groupBars
 						}
 						media := buf.video
 						var trackWidth core.Points
@@ -1711,6 +1714,9 @@ func (client *app) tiktokBottomBar() core.Node {
 							},
 						}
 
+						if groupBars != nil {
+							return box(core.Style{Gap: 2}, timeToast, scrubber, groupBars)
+						}
 						return box(core.Style{}, timeToast, scrubber)
 					}),
 				},
@@ -2364,6 +2370,7 @@ func (client *app) dialogs() core.Node {
 				"folders": "文件夹",
 				"smb":     "连接 SMB 服务器",
 				"drama":   "短剧目录订阅",
+				"plugins": "MoeJS 插件",
 				"help":    "键盘与手势指南",
 				"queue":   "播放列表",
 				"sort":    "播放与文件夹设置",
@@ -2394,6 +2401,8 @@ func (client *app) dialogs() core.Node {
 					return client.smbDialogBody()
 				case "drama":
 					return client.dramaDialogBody()
+				case "plugins":
+					return client.pluginsDialogBody()
 				case "help":
 					return client.helpDialogBody()
 				case "queue":
@@ -2646,6 +2655,7 @@ func (client *app) sourcesPageSections() core.Node {
 			ui.FormRow{Icon: lucide.Images, Title: "系统相册 · 选择照片", OnPress: client.album},
 			ui.FormRow{Icon: lucide.HardDrive, Title: "连接 SMB 服务器", OnPress: func() { client.show("smb") }},
 			ui.FormRow{Icon: lucide.Clapperboard, Title: "短剧目录订阅与导入", OnPress: func() { client.show("drama") }},
+			ui.FormRow{Icon: lucide.Sparkles, Title: "MoeJS 媒体插件 (.bar / .mjs / index.json)", OnPress: func() { client.show("plugins") }},
 		}
 
 		sections := []core.Node{ui.FormSection{Title: "添加来源", Children: addRows}}
@@ -2849,6 +2859,162 @@ func (client *app) dramaDialogBody() core.Node {
 			},
 		),
 	)
+}
+
+func (client *app) pluginsDialogBody() core.Node {
+	colors := ui.ColorsOf(client.cx)
+
+	installBox := box(
+		core.Style{Gap: 10},
+		ui.Input{
+			Placeholder:  "粘贴 .bar / .mjs / index.json 的 HTTPS 地址或本地路径",
+			DefaultValue: client.pluginInstallInput,
+			OnChange:     func(v string) { client.pluginInstallInput = v },
+			Style:        core.Style{Height: core.Pt(38)},
+		},
+		box(
+			core.Style{Direction: core.Row, Gap: 8},
+			ui.Button{
+				Text:    "安装插件",
+				Icon:    lucide.Sparkles,
+				Variant: ui.ButtonPrimary,
+				Flex:    1,
+				OnPress: func() { client.installPluginLocation(client.pluginInstallInput) },
+			},
+			ui.Button{
+				Text:    "导入本地文件",
+				Icon:    lucide.FolderOpen,
+				Variant: ui.ButtonSecondary,
+				OnPress: client.pickPluginFile,
+			},
+		),
+	)
+
+	listNode := core.Dynamic(func(*core.Scope) core.Node {
+		_ = client.pluginRev.Get()
+		installed := client.plugins.List()
+		if len(installed) == 0 {
+			return core.View{
+				Style: core.Style{
+					Padding:      core.Symmetric(18, 14),
+					CornerRadius: 12,
+					BorderWidth:  1,
+					AlignItems:   core.AlignCenter,
+					Gap:          6,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Background:  colors.Inset(),
+						BorderColor: colors.Line(),
+					}
+				},
+				Children: []core.Node{
+					ui.Text("尚未安装 MoeJS 媒体插件", 13.5, ui.Semibold, colors.Text),
+					core.Text{
+						Content:   "支持直接拖入或导入 widget.bar、.mjs / .ts 适配器，以及 moejs-media-plugins 的 index.json / sources.json。",
+						Style:     core.Style{FontSize: 12, TextAlign: core.TextAlignCenter, LineHeight: 18},
+						StyleFunc: ui.Colored(colors.Muted),
+					},
+				},
+			}
+		}
+
+		var cards []core.Node
+		for _, item := range installed {
+			p := item
+			inputSpec := p.DefaultInput()
+			initial := client.pluginCreatorInputs[p.ID]
+			if initial == "" {
+				initial = inputSpec.Default
+				client.pluginCreatorInputs[p.ID] = initial
+			}
+
+			metaParts := []string{}
+			if p.Version != "" {
+				metaParts = append(metaParts, "v"+p.Version)
+			}
+			if len(p.Origins) > 0 {
+				metaParts = append(metaParts, strings.Join(p.Origins, ", "))
+			}
+
+			var cardRows []core.Node
+			cardRows = append(cardRows, box(
+				core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+				ui.Icon(lucide.Sparkles, 16, colors.Accent),
+				title(client.cx, p.Name, 14.5, colors.Text),
+				box(fill),
+				pillIcon(client.cx, "卸载插件", lucide.X, nil, colors.Muted, func() { client.removePlugin(p.ID) }),
+			))
+			if len(metaParts) > 0 {
+				cardRows = append(cardRows, core.Text{
+					Content:       strings.Join(metaParts, " · "),
+					MaxLines:      1,
+					EllipsizeMode: core.EllipsizeTail,
+					Style:         core.Style{FontSize: 11.5},
+					StyleFunc:     ui.Colored(colors.Muted),
+				})
+			}
+			if p.Description != "" {
+				cardRows = append(cardRows, core.Text{
+					Content:   p.Description,
+					MaxLines:  2,
+					Style:     core.Style{FontSize: 12, LineHeight: 17},
+					StyleFunc: ui.Colored(colors.Muted),
+				})
+			}
+			cardRows = append(cardRows,
+				ui.Input{
+					Placeholder:  inputSpec.Label,
+					DefaultValue: initial,
+					OnChange:     func(v string) { client.pluginCreatorInputs[p.ID] = v },
+					Style:        core.Style{Height: core.Pt(36)},
+				},
+				ui.Button{
+					Text:    "打开刷播",
+					Icon:    lucide.Play,
+					Variant: ui.ButtonPrimary,
+					Style:   core.Style{Width: core.Pct(100)},
+					OnPress: func() {
+						client.openPlugin(p.ID, client.pluginCreatorInputs[p.ID])
+					},
+				},
+			)
+
+			cards = append(cards, core.View{
+				TestID: "plugin-card-" + p.ID,
+				Style: core.Style{
+					Padding:      core.All(12),
+					CornerRadius: 12,
+					BorderCurve:  core.BorderCurveContinuous,
+					BorderWidth:  1,
+					Gap:          8,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Background:  colors.Raised(),
+						BorderColor: colors.Border(),
+					}
+				},
+				Children: cardRows,
+			})
+		}
+		return core.View{Style: core.Style{Gap: 10}, Children: cards}
+	})
+
+	content := core.View{
+		Style: core.Style{Gap: 14},
+		Children: []core.Node{
+			installBox,
+			listNode,
+		},
+	}
+	if mobile.IsAvailable(client.cx) {
+		return content
+	}
+	return core.Scroll{
+		Style:    core.Style{MaxHeight: core.Pt(480)},
+		Children: []core.Node{content},
+	}
 }
 
 func (client *app) helpDialogBody() core.Node {

@@ -221,6 +221,14 @@ func arrange(items []source.Item, pref rule, seed maphash.Seed) ([]group, cursor
 	if len(items) == 0 {
 		return nil, cursor{}
 	}
+	hasExplicitGroup := false
+	for _, it := range items {
+		if it.Group != "" {
+			hasExplicitGroup = true
+			break
+		}
+	}
+
 	entries := make([]sortEntry, len(items))
 	for i, it := range items {
 		e := sortEntry{item: it}
@@ -238,31 +246,34 @@ func arrange(items []source.Item, pref rule, seed maphash.Seed) ([]group, cursor
 		}
 		entries[i] = e
 	}
-	slices.SortStableFunc(entries, func(left, right sortEntry) int {
-		var diff int
-		switch pref.Order {
-		case 1:
-			diff = cmp.Compare(left.ext, right.ext)
-		case 2:
-			diff = left.item.Modified.Compare(right.item.Modified)
-		case 3:
-			diff = cmp.Compare(left.taken, right.taken)
-		case 4:
-			diff = cmp.Compare(left.item.Size, right.item.Size)
-		case 5:
-			diff = cmp.Compare(left.hash, right.hash)
-		}
-		if diff == 0 {
-			diff = naturalCompare(left.item.Name, right.item.Name)
-		}
-		if diff == 0 {
-			diff = cmp.Compare(left.item.ID, right.item.ID)
-		}
-		if pref.Descending {
-			return -diff
-		}
-		return diff
-	})
+	// Preserve native creator feed order for explicit plugin media groups unless user picks a sort mode.
+	if !(hasExplicitGroup && pref.Order == 0 && !pref.Descending) {
+		slices.SortStableFunc(entries, func(left, right sortEntry) int {
+			var diff int
+			switch pref.Order {
+			case 1:
+				diff = cmp.Compare(left.ext, right.ext)
+			case 2:
+				diff = left.item.Modified.Compare(right.item.Modified)
+			case 3:
+				diff = cmp.Compare(left.taken, right.taken)
+			case 4:
+				diff = cmp.Compare(left.item.Size, right.item.Size)
+			case 5:
+				diff = cmp.Compare(left.hash, right.hash)
+			}
+			if diff == 0 {
+				diff = naturalCompare(left.item.Name, right.item.Name)
+			}
+			if diff == 0 {
+				diff = cmp.Compare(left.item.ID, right.item.ID)
+			}
+			if pref.Descending {
+				return -diff
+			}
+			return diff
+		})
+	}
 	groups := make([]group, 0, len(entries))
 	backing := make([]source.Item, len(entries))
 	for i, entry := range entries {
@@ -272,8 +283,13 @@ func arrange(items []source.Item, pref rule, seed maphash.Seed) ([]group, cursor
 	for i := 0; i < len(backing); {
 		start := i
 		i++
-		if !pref.Separate && backing[start].Kind == source.Image {
-			for i < len(backing) && backing[i].Kind == source.Image {
+		if backing[start].Group != "" {
+			gid := backing[start].Group
+			for i < len(backing) && backing[i].Group == gid {
+				i++
+			}
+		} else if !pref.Separate && backing[start].Kind == source.Image {
+			for i < len(backing) && backing[i].Group == "" && backing[i].Kind == source.Image {
 				i++
 			}
 		}

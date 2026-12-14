@@ -354,6 +354,24 @@ func TestPhotoCarouselHorizontalBars(t *testing.T) {
 	}
 }
 
+func TestArrangeExplicitPluginGroups(t *testing.T) {
+	items := []source.Item{
+		{ID: "p2/1", Name: "post2 img", Kind: source.Image, Group: "p2"},
+		{ID: "p2/2", Name: "post2 vid", Kind: source.Video, Group: "p2"},
+		{ID: "p1/1", Name: "post1 img", Kind: source.Image, Group: "p1"},
+	}
+	groups, _ := arrange(items, rule{Order: 0}, maphash.MakeSeed())
+	if len(groups) != 2 {
+		t.Fatalf("len(groups) = %d, want 2 explicit plugin groups", len(groups))
+	}
+	if len(groups[0]) != 2 || groups[0][0].Group != "p2" || groups[0][1].Kind != source.Video {
+		t.Fatalf("group 0 should preserve mixed image+video post p2 in creator order: %+v", groups[0])
+	}
+	if len(groups[1]) != 1 || groups[1][0].Group != "p1" {
+		t.Fatalf("group 1 = %+v, want p1", groups[1])
+	}
+}
+
 func BenchmarkDiffuse(b *testing.B) {
 	src := image.NewRGBA(image.Rect(0, 0, 128, 128))
 	for i := 0; i < len(src.Pix); i += 4 {

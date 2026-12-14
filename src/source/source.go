@@ -23,6 +23,8 @@ const (
 type Item struct {
 	ID, Name, URI   string
 	Kind            Kind
+	Group           string // Optional explicit media group ID (e.g. MoeJS article/post group).
+	Lazy            bool   // True when this item is a lazy group cover awaiting GroupExpander.
 	Size            int64
 	Modified, Taken time.Time
 	Read            func(context.Context) ([]byte, error)
@@ -33,6 +35,12 @@ type Source interface {
 	Title() string
 	List(context.Context, string) ([]Item, error)
 	Close() error
+}
+
+// GroupExpander is an optional interface implemented by dynamic/plugin media sources
+// whose top-level post groups expand lazily into full media lists on demand.
+type GroupExpander interface {
+	ExpandGroup(ctx context.Context, groupID string) ([]Item, error)
 }
 
 type Collection struct {
