@@ -120,7 +120,6 @@ func WindowOptions() []nsgo.Option {
 			options,
 			nsgo.WindowTitleBar(core.TitleBarHidden, 52),
 			nsgo.WindowNativeInactiveAppearance(),
-			nsgo.WindowMaterial(core.WindowMaterialUnderWindow),
 		)
 	}
 	options = append(options, nativeOptions()...)
@@ -156,22 +155,38 @@ func newApp(cx *core.Scope, config string) *app {
 
 	cx.SetTitle("AcayFlower")
 	theme := core.DefaultTheme()
-	lightAccent := core.RGB(0x0d8a5c)
-	darkAccent := core.RGB(0x7be4b5)
+	lightAccent := core.RGB(0xfe2c55)
+	darkAccent := core.RGB(0xff3b5c)
+	theme.Light.Background = core.RGB(0xf7f7f8)
+	theme.Light.Surface = core.RGB(0xffffff)
+	theme.Light.SurfaceHover = core.RGBA(0x000000, .05)
+	theme.Light.SurfacePressed = core.RGBA(0x000000, .09)
+	theme.Light.Border = core.RGBA(0x000000, .09)
+	theme.Light.SetColor("inset", core.RGB(0xf1f1f4))
+	theme.Light.SetColor("raised", core.RGB(0xffffff))
+	theme.Light.SetColor("line", core.RGBA(0x000000, .07))
 	theme.Light.Accent = lightAccent
-	theme.Light.AccentHover = core.RGB(0x0b754e)
-	theme.Light.AccentPressed = core.RGB(0x096141)
+	theme.Light.AccentHover = core.RGB(0xe52248)
+	theme.Light.AccentPressed = core.RGB(0xcc1b3e)
 	theme.Light.AccentText = core.RGB(0xffffff)
 	theme.Light.Focus = lightAccent
-	theme.Light.Selection = core.RGBA(0x0d8a5c, .20)
+	theme.Light.Selection = core.RGBA(0xfe2c55, .16)
 	theme.Light.SetColor("accentFill", lightAccent)
 
+	theme.Dark.Background = core.RGB(0x0b0b0e)
+	theme.Dark.Surface = core.RGB(0x141418)
+	theme.Dark.SurfaceHover = core.RGBA(0xffffff, .07)
+	theme.Dark.SurfacePressed = core.RGBA(0xffffff, .12)
+	theme.Dark.Border = core.RGBA(0xffffff, .10)
+	theme.Dark.SetColor("inset", core.RGB(0x1c1c22))
+	theme.Dark.SetColor("raised", core.RGB(0x222229))
+	theme.Dark.SetColor("line", core.RGBA(0xffffff, .08))
 	theme.Dark.Accent = darkAccent
-	theme.Dark.AccentHover = core.RGB(0x92eec5)
-	theme.Dark.AccentPressed = core.RGB(0x63d6a3)
-	theme.Dark.AccentText = core.RGB(0x0b1014)
+	theme.Dark.AccentHover = core.RGB(0xff5270)
+	theme.Dark.AccentPressed = core.RGB(0xe6294a)
+	theme.Dark.AccentText = core.RGB(0xffffff)
 	theme.Dark.Focus = darkAccent
-	theme.Dark.Selection = core.RGBA(0x7be4b5, .24)
+	theme.Dark.Selection = core.RGBA(0xff3b5c, .22)
 	theme.Dark.SetColor("accentFill", darkAccent)
 	cx.SetTheme(theme)
 
@@ -698,7 +713,6 @@ func (client *app) setGridMode(on bool) {
 	if client.gridMode.GetUntracked() == on {
 		return
 	}
-	client.cx.AnimateLayout(core.LayoutSpringPreset)
 	client.gridMode.Set(on)
 	client.prefs.GridMode = on
 	client.persist()
@@ -1042,7 +1056,6 @@ func (client *app) favorite() {
 }
 
 func (client *app) toggleLibrary() {
-	client.cx.AnimateLayout(core.LayoutSpringPreset)
 	next := !client.hideLibrary.GetUntracked()
 	client.hideLibrary.Set(next)
 	client.prefs.HideLibrary = next
@@ -1063,7 +1076,6 @@ func (client *app) toggleQueue() {
 		}
 		return
 	}
-	client.cx.AnimateLayout(core.LayoutSpringPreset)
 	next := !client.hideQueue.GetUntracked()
 	client.hideQueue.Set(next)
 	client.prefs.HideQueue = next
@@ -1160,7 +1172,6 @@ func (client *app) command(key string) {
 		return
 	case "space":
 		if client.selected().Kind == source.Image {
-			client.cx.AnimateLayout(core.LayoutSpringPreset)
 			client.focus.Set(!client.focus.GetUntracked())
 			return
 		}
@@ -1212,7 +1223,6 @@ func (client *app) command(key string) {
 		if client.gridMode.GetUntracked() {
 			return
 		}
-		client.cx.AnimateLayout(core.LayoutSpringPreset)
 		client.focus.Set(!client.focus.GetUntracked())
 		return
 	case "l":

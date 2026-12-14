@@ -299,6 +299,61 @@ func TestSystemAppearanceAndNativeMobileShell(t *testing.T) {
 	}
 }
 
+func TestFeedCardRectAdaptive(t *testing.T) {
+	stage := core.Size{Width: 1000, Height: 760}
+
+	pw, ph, pLand := feedCardRect(stage, 9.0/16.0, false)
+	if pLand || pw >= ph {
+		t.Fatalf("portrait card = %.1fx%.1f (land=%v), want vertical card (w < h)", pw, ph, pLand)
+	}
+
+	lw, lh, lLand := feedCardRect(stage, 16.0/9.0, false)
+	if !lLand || lw <= lh {
+		t.Fatalf("landscape card = %.1fx%.1f (land=%v), want widescreen card (w > h)", lw, lh, lLand)
+	}
+
+	fw, fh, _ := feedCardRect(stage, 16.0/9.0, true)
+	if fw != stage.Width || fh != stage.Height {
+		t.Fatalf("focused card = %.1fx%.1f, want full stage %.1fx%.1f", fw, fh, stage.Width, stage.Height)
+	}
+}
+
+func TestPhotoCarouselHorizontalBars(t *testing.T) {
+	var client *app
+	testApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		client = newApp(cx, filepath.Join(t.TempDir(), "library.json"))
+		client.items = []source.Item{
+			{ID: "p1.jpg", Name: "p1.jpg", Kind: source.Image},
+			{ID: "p2.jpg", Name: "p2.jpg", Kind: source.Image},
+			{ID: "p3.jpg", Name: "p3.jpg", Kind: source.Image},
+			{ID: "p4.jpg", Name: "p4.jpg", Kind: source.Image},
+		}
+		client.groups = []group{client.items}
+		client.pos = cursor{Row: 0, Column: 0}
+		client.rowSig.Set(0)
+		client.colSig.Set(0)
+		client.listRev.Set(1)
+		return client.layout()
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Dark: false}), nsgotest.Size(1200, 780))
+
+	if testApp.FindMounted("id:photo-bars") == nil {
+		t.Fatal("expected photo-bars container for 4-photo carousel")
+	}
+	for i := 0; i < 4; i++ {
+		if testApp.FindMounted(fmt.Sprintf("id:photo-bar-%d", i)) == nil {
+			t.Fatalf("missing photo-bar-%d", i)
+		}
+	}
+	if len(testApp.Query("id:photo-bar-4")) != 0 {
+		t.Fatal("unexpected 5th photo bar for 4-photo carousel")
+	}
+	testApp.Press("id:photo-bar-2")
+	testApp.Settle()
+	if got := client.colSig.GetUntracked(); got != 2 {
+		t.Fatalf("after clicking photo-bar-2, col = %d, want 2", got)
+	}
+}
+
 func BenchmarkDiffuse(b *testing.B) {
 	src := image.NewRGBA(image.Rect(0, 0, 128, 128))
 	for i := 0; i < len(src.Pix); i += 4 {

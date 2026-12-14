@@ -136,15 +136,16 @@ func newMacSegmented(cx *core.NativeContext) core.NativeComponent {
 }
 
 func (s *macSegmented) measure() {
+	s.view.Send(sel("sizeToFit"))
 	fit := objc.Send[cgSize](s.view, sel("intrinsicContentSize"))
 	if fit.Width <= 0 || fit.Height <= 0 {
 		fit = objc.Send[cgSize](s.view, sel("fittingSize"))
 	}
 	if fit.Height <= 0 {
-		fit.Height = 24
+		fit.Height = 26
 	}
 	if fit.Width <= 0 {
-		fit.Width = 120
+		fit.Width = 140
 	}
 	s.cx.SetSize(core.Size{Width: core.Points(fit.Width), Height: core.Points(fit.Height)})
 }

@@ -28,6 +28,7 @@ type slot struct {
 	key      string
 	uri      string
 	kind     source.Kind
+	aspect   float64
 	frame    *core.Signal[*image.RGBA]
 	ambient  *image.RGBA
 	cancel   context.CancelFunc
@@ -38,18 +39,19 @@ type slot struct {
 }
 
 type engine struct {
-	cx       *core.Scope
-	slots    [slotCount]slot
-	active   *core.Signal[int]
-	ambient  *core.Signal[*image.RGBA]
-	loading  *core.Signal[bool]
-	paused   *core.Signal[bool]
-	muted    *core.Signal[bool]
-	loop     *core.Signal[bool]
-	rate     *core.Signal[float64]
-	volume   *core.Signal[float64]
-	fitCover *core.Signal[bool]
-	enhance  *core.Signal[int]
+	cx          *core.Scope
+	slots       [slotCount]slot
+	active      *core.Signal[int]
+	mediaAspect *core.Signal[float64]
+	ambient     *core.Signal[*image.RGBA]
+	loading     *core.Signal[bool]
+	paused      *core.Signal[bool]
+	muted       *core.Signal[bool]
+	loop        *core.Signal[bool]
+	rate        *core.Signal[float64]
+	volume      *core.Signal[float64]
+	fitCover    *core.Signal[bool]
+	enhance     *core.Signal[int]
 
 	imgCache   *imageLRU
 	target     string
@@ -71,9 +73,10 @@ func newEngine(cx *core.Scope, volume, rate float64, loop, fitCover bool, enhanc
 		rate = 1
 	}
 	eng := &engine{
-		cx:       cx,
-		active:   core.NewSignal(cx, -1),
-		ambient:  core.NewSignalFunc(cx, (*image.RGBA)(nil), nil),
+		cx:          cx,
+		active:      core.NewSignal(cx, -1),
+		mediaAspect: core.NewSignal(cx, 0.0),
+		ambient:     core.NewSignalFunc(cx, (*image.RGBA)(nil), nil),
 		loading:  core.NewSignal(cx, false),
 		paused:   core.NewSignal(cx, false),
 		muted:    core.NewSignal(cx, false),
@@ -109,6 +112,7 @@ func (buffer *slot) stop() {
 	buffer.key = ""
 	buffer.uri = ""
 	buffer.kind = ""
+	buffer.aspect = 0
 	buffer.ready = false
 	buffer.err = nil
 	buffer.ambient = nil
@@ -187,6 +191,7 @@ func (eng *engine) clear() {
 	eng.prevKey = ""
 	eng.loading.Set(false)
 	eng.active.Set(-1)
+	eng.mediaAspect.Set(0)
 	eng.ambient.Set(nil)
 	for index := range eng.slots {
 		eng.slots[index].stop()
@@ -277,6 +282,12 @@ func (eng *engine) switchTo(key string, item source.Item) {
 			buf.key = key
 			buf.uri = item.URI
 			buf.kind = item.Kind
+			if hit.pixels != nil {
+				b := hit.pixels.Bounds()
+				if b.Dx() > 0 && b.Dy() > 0 {
+					buf.aspect = float64(b.Dx()) / float64(b.Dy())
+				}
+			}
 			buf.ambient = hit.ambient
 			buf.frame.Set(hit.pixels)
 			buf.ready = true
@@ -348,6 +359,16 @@ func (eng *engine) load(key string, item source.Item, protectKey string) {
 		}
 		buffer.ready = err == nil
 		buffer.err = err
+		if err == nil && item.Kind == source.Video {
+			if vw, vh := buffer.video.resolution(); vw > 0 && vh > 0 {
+				buffer.aspect = float64(vw) / float64(vh)
+			} else if buffer.video.preview != nil {
+				b := buffer.video.preview.Bounds()
+				if b.Dx() > 0 && b.Dy() > 0 {
+					buffer.aspect = float64(b.Dx()) / float64(b.Dy())
+				}
+			}
+		}
 		if err == nil && item.Kind == source.Video && buffer.video.preview != nil {
 			preview := buffer.video.preview
 			if eng.onPoster != nil && item.URI != "" {
@@ -385,6 +406,12 @@ func (eng *engine) load(key string, item source.Item, protectKey string) {
 					return
 				}
 				if err == nil {
+					if pixels != nil {
+						b := pixels.Bounds()
+						if b.Dx() > 0 && b.Dy() > 0 {
+							buffer.aspect = float64(b.Dx()) / float64(b.Dy())
+						}
+					}
 					buffer.ambient = amb
 					buffer.frame.Set(pixels)
 				}
@@ -446,6 +473,7 @@ func (eng *engine) present(index int) {
 	buffer.lastUsed = eng.clock
 	eng.loading.Set(false)
 	eng.active.Set(index)
+	eng.mediaAspect.Set(buffer.aspect)
 	if buffer.ambient != nil {
 		eng.ambient.Set(buffer.ambient)
 	}
@@ -453,6 +481,10 @@ func (eng *engine) present(index int) {
 	if eng.onShow != nil {
 		eng.onShow()
 	}
+}
+
+func (eng *engine) isLandscape() bool {
+	return eng.mediaAspect.Get() > 1.08
 }
 
 func (eng *engine) apply() {

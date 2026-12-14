@@ -41,52 +41,78 @@ func glyph(image *core.SVG, size core.Points, color core.Color) core.Icon {
 	}
 }
 
-func navRow(cx *core.Scope, label string, icon func() *core.SVG, active bool, press func()) core.View {
+func railIcon(cx *core.Scope, tip string, icon func() *core.SVG, active bool, press func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	tints := ui.TintsOf(cx)
-	fg := colors.Text
+	fg := colors.Muted
 	if active {
 		fg = colors.Accent
 	}
-	var children []core.Node
-	if icon != nil {
-		children = append(children, ui.Icon(icon, 15.5, fg))
-	}
-	if label != "" {
-		w := ui.Regular
-		if active {
-			w = ui.Medium
-		}
-		txt := ui.Text(label, 13.5, w, fg)
-		txt.Style.FlexShrink = core.Shrink(1)
-		txt.MaxLines = 1
-		txt.EllipsizeMode = core.EllipsizeTail
-		children = append(children, txt)
-	}
-	return core.View{
+	btn := core.View{
+		Label:   tip,
+		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		Style: core.Style{
-			MinHeight:    core.Pt(34),
-			Direction:    core.Row,
-			AlignItems:   core.AlignCenter,
-			Padding:      core.Symmetric(0, 10),
-			Gap:          9,
-			CornerRadius: 10,
-			BorderCurve:  core.BorderCurveContinuous,
+			Width:          core.Pt(40),
+			Height:         core.Pt(40),
+			CornerRadius:   12,
+			BorderCurve:    core.BorderCurveContinuous,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
 		},
 		StyleFunc: func() core.Style {
 			s := hoverStyle(cx)
 			if active {
 				s.Background = tints.Accent()
-				s.BorderColor = ui.Alpha(colors.Accent(), 0.24)
-				s.BorderWidth = 1
 			}
 			return s
 		},
-		Children: children,
-		Label:    label,
-		Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		Children: []core.Node{ui.Icon(icon, 19, fg)},
 		OnPress:  func(core.PressEvent) { press() },
 	}
+	if tip == "" || !cx.Env().Desktop() {
+		return btn
+	}
+	return ui.Tooltip{Text: tip, Trigger: btn}
+}
+
+// feedCardRect computes the centered desktop media card geometry, adapting automatically
+// between classic 9:16 vertical feed cards and 16:9 widescreen cinema canvases.
+func feedCardRect(stage core.Size, aspect float64, focused bool) (w, h core.Points, landscape bool) {
+	landscape = aspect > 1.08
+	if focused || stage.Width <= 0 || stage.Height <= 0 {
+		return stage.Width, stage.Height, landscape
+	}
+	const (
+		topPad       core.Points = 54
+		bottomPad    core.Points = 20
+		sidePad      core.Points = 20
+		stepperSpace core.Points = 52
+	)
+	availW := max(core.Points(220), stage.Width-sidePad*2-stepperSpace)
+	availH := max(core.Points(240), stage.Height-topPad-bottomPad)
+
+	if landscape {
+		r := max(1.30, min(2.35, aspect))
+		w = availW
+		h = w / core.Points(r)
+		if h > availH {
+			h = availH
+			w = h * core.Points(r)
+		}
+		return w, h, true
+	}
+
+	r := 9.0 / 16.0
+	if aspect > 0 {
+		r = max(0.50, min(0.95, aspect))
+	}
+	h = availH
+	w = h * core.Points(r)
+	if w > availW {
+		w = availW
+		h = w / core.Points(r)
+	}
+	return w, h, false
 }
 
 func pillIcon(cx *core.Scope, tip string, icon func() *core.SVG, selected func() bool, tint func() core.Color, press func()) core.Node {
@@ -111,7 +137,7 @@ func pillIcon(cx *core.Scope, tip string, icon func() *core.SVG, selected func()
 		},
 		OnPress: func(core.PressEvent) { press() },
 		Children: []core.Node{
-			ui.IconOf(icon, 15.5, func() core.Color {
+			ui.IconOf(icon, 16, func() core.Color {
 				if tint != nil {
 					return tint()
 				}
@@ -128,25 +154,30 @@ func pillIcon(cx *core.Scope, tip string, icon func() *core.SVG, selected func()
 	return ui.Tooltip{Text: tip, Trigger: btn}
 }
 
-// headerMetrics computes the exact optical top-bar height and traffic-light clearance
-// from macOS/desktop TitleBar geometry so Traffic Lights, Left Sidebar, Stage Glass Pills,
-// and Right Queue Inspector share ONE unified horizontal centerline (Y = tb.Top / 2).
-func (client *app) headerMetrics() (panelHeaderH, topBarTop, trafficLeft, trafficRight core.Points) {
+func (client *app) headerMetrics() (headerH, topBarTop, trafficLeft, trafficRight core.Points) {
 	tb := desktop.TitleBar(client.cx)
-	const outerMargin core.Points = 8
-	const pillHeight core.Points = 36
+	const barH core.Points = 36
 	if tb.Top > 0 {
-		panelHeaderH = max(34, tb.Top-2*outerMargin)
-		topBarTop = max(6, (tb.Top-pillHeight)/2)
+		headerH = tb.Top
+		topBarTop = max(6, (tb.Top-barH)/2)
 	} else {
-		panelHeaderH = 36
+		headerH = 48
 		topBarTop = 8
 	}
-	return panelHeaderH, topBarTop, tb.Left, tb.Right
+	return headerH, topBarTop, tb.Left, tb.Right
 }
 
+// feedStage renders the adaptive TikTok media canvas (9:16 vertical feed card,
+// 16:9 widescreen cinema canvas, or full-bleed mobile/immersive surface), gesture layer,
+// pure-icon action rail, minimal caption, N-line photo progress bars / hairline video scrubber.
 func (client *app) feedStage(stageSize *core.Signal[core.Size]) core.Node {
-	feedLayers := client.engine.surfaces(stageSize)
+	onMobile := mobile.IsAvailable(client.cx)
+	cardSize := stageSize
+	if !onMobile {
+		cardSize = core.NewSignal(client.cx, core.Size{})
+	}
+
+	feedLayers := client.engine.surfaces(cardSize)
 	feedLayers = append(feedLayers, core.View{
 		TestID: "gesture",
 		Style:  layer(),
@@ -164,7 +195,7 @@ func (client *app) feedStage(stageSize *core.Signal[core.Size]) core.Node {
 			}
 		},
 		OnPress: func(event core.PressEvent) {
-			client.handleStagePress(event, stageSize.GetUntracked().Width)
+			client.handleStagePress(event, cardSize.GetUntracked().Width)
 		},
 		OnPan: func(event core.PanEvent) {
 			if event.Phase == core.GestureBegan {
@@ -190,23 +221,81 @@ func (client *app) feedStage(stageSize *core.Signal[core.Size]) core.Node {
 		},
 	})
 
+	cardChildren := append(
+		feedLayers,
+		client.fadeScrim(false),
+		client.pauseGlyph(),
+		client.subtitleOverlay(),
+		client.boostBanner(),
+		client.whisperBar(),
+		client.tiktokActionRail(),
+		client.tiktokCaptionOverlay(),
+		client.tiktokBottomBar(),
+	)
+
+	if onMobile {
+		cardChildren = append(cardChildren, client.mobileLandscapeRotateBtn(stageSize))
+		return core.View{
+			StyleFunc: func() core.Style {
+				s := layer()
+				s.Background = core.RGB(0x060608)
+				return s
+			},
+			Children: cardChildren,
+		}
+	}
+
+	mediaCard := core.View{
+		TestID: "media-card",
+		OnLayout: func(bounds core.Bounds) {
+			cardSize.Set(bounds.Size)
+		},
+		StyleFunc: func() core.Style {
+			_ = client.listRev.Get()
+			_ = client.rowSig.Get()
+			focused := client.focus.Get()
+			if client.selected().ID == "" {
+				return core.Style{Visibility: core.VisibilityHidden, Width: core.Pt(0), Height: core.Pt(0)}
+			}
+			w, h, _ := feedCardRect(stageSize.Get(), client.engine.mediaAspect.Get(), focused)
+			s := core.Style{
+				Width:      core.Pt(w),
+				Height:     core.Pt(h),
+				Background: core.RGB(0x0b0d12),
+				Overflow:   core.Hidden,
+			}
+			if !focused {
+				s.CornerRadius = 16
+				s.BorderCurve = core.BorderCurveContinuous
+				s.ShadowColor = core.RGBA(0x000000, .24)
+				s.ShadowOffset = core.Point{Y: 12}
+				s.ShadowRadius = 30
+			}
+			return s
+		},
+		Children: cardChildren,
+	}
+
 	return core.View{
 		StyleFunc: func() core.Style {
-			s := layer()
-			if !mobile.IsAvailable(client.cx) && client.gridMode.Get() {
+			s := layer().Merge(core.Style{
+				Direction:      core.Row,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Gap:            14,
+			})
+			if !client.focus.Get() {
+				s.Padding = core.Edges{Top: 46, Bottom: 16, Left: 16, Right: 16}
+			}
+			if client.gridMode.Get() {
 				s.Visibility = core.VisibilityHidden
 			}
 			return s
 		},
-		Children: append(
-			feedLayers,
-			client.fadeScrim(true),
-			client.fadeScrim(false),
-			client.subtitleOverlay(),
-			client.boostBanner(),
-			client.whisperBar(),
-			client.bottomDeck(),
-		),
+		Children: []core.Node{
+			mediaCard,
+			client.tiktokFeedSteppers(),
+		},
 	}
 }
 
@@ -238,6 +327,7 @@ func (client *app) desktopLayout() core.Node {
 			stageSize.Set(bounds.Size)
 		},
 		Children: []core.Node{
+			client.backdrop(),
 			feedStage,
 			gridStage,
 			client.topBar(),
@@ -265,12 +355,11 @@ func (client *app) desktopLayout() core.Node {
 		}),
 		StyleFunc: func() core.Style {
 			return core.Style{
-				Background: stageBackdropColor(client.cx),
+				Background: colors.Background(),
 				Color:      colors.Text(),
 			}
 		},
 		Children: []core.Node{
-			client.backdrop(),
 			body,
 			client.dialogs(),
 			ui.Toasts{
@@ -288,9 +377,8 @@ func (client *app) desktopLayout() core.Node {
 	return root
 }
 
-// mobileLayout builds the native iOS / Android experience using ui.TabShell
-// (native Liquid Glass UITabBar on iOS 26+ / Material 3 bar on Android) and
-// base.Nav + ui.NavPage (native UINavigationBar with large titles & SF Symbols).
+// mobileLayout builds the native iOS / Android TikTok shell using ui.TabShell (UITabBar / M3 Bar)
+// and base.Nav + ui.NavPage (UINavigationBar / M3 Toolbar).
 func (client *app) mobileLayout() core.Node {
 	colors := ui.ColorsOf(client.cx)
 	stageSize := core.NewSignal(client.cx, core.Size{})
@@ -322,7 +410,7 @@ func (client *app) mobileLayout() core.Node {
 	}
 
 	gridTab := ui.NavPage(client.cx, nsbase.NavPage{
-		Title: "瀑布流",
+		Title: "发现",
 		Children: []core.Node{
 			core.View{
 				Style: fill,
@@ -400,7 +488,7 @@ func (client *app) mobileLayout() core.Node {
 	})
 
 	queueTab := ui.NavPage(client.cx, nsbase.NavPage{
-		Title:            "播放队列",
+		Title:            "播放列表",
 		HeaderLargeTitle: client.cx.Env().OS() == core.OSIOS && !client.cx.Env().Simulated(),
 		Children: []core.Node{
 			core.View{
@@ -435,13 +523,13 @@ func (client *app) mobileLayout() core.Node {
 
 	tabs := []ui.ShellTab{
 		{
-			Text:       "播放",
+			Text:       "首页",
 			SystemIcon: "play.rectangle.fill",
 			Icon:       lucide.Play,
 			Content:    func(*core.Scope) core.Node { return playTab },
 		},
 		{
-			Text:       "瀑布流",
+			Text:       "发现",
 			SystemIcon: "square.grid.2x2.fill",
 			Icon:       lucide.LayoutGrid,
 			Content:    func(*core.Scope) core.Node { return gridTab },
@@ -453,7 +541,7 @@ func (client *app) mobileLayout() core.Node {
 			Content:    func(*core.Scope) core.Node { return sourcesTab },
 		},
 		{
-			Text:       "队列",
+			Text:       "列表",
 			SystemIcon: "list.bullet",
 			Icon:       lucide.ListVideo,
 			Content:    func(*core.Scope) core.Node { return queueTab },
@@ -571,7 +659,7 @@ func (client *app) mobileTopBar() core.Node {
 						Top:        core.Pt(top),
 						Left:       core.Pt(12),
 						Right:      core.Pt(12),
-						Height:     core.Pt(38),
+						Height:     core.Pt(36),
 						Direction:  core.Row,
 						AlignItems: core.AlignCenter,
 						Gap:        8,
@@ -581,53 +669,37 @@ func (client *app) mobileTopBar() core.Node {
 					core.Show{
 						When: func() bool { return !client.focus.Get() },
 						Then: func(*core.Scope) core.Node {
-							cap := client.capsule(
-								core.View{
-									Style: hoverStyle(client.cx).Merge(core.Style{
-										Height:       core.Pt(30),
-										Direction:    core.Row,
-										AlignItems:   core.AlignCenter,
-										Padding:      core.Symmetric(0, 10),
-										Gap:          5,
-										CornerRadius: 15,
-										MaxWidth:     core.Pt(210),
-									}),
-									OnPress: func(core.PressEvent) {
-										if client.store == nil {
-											client.show("sources")
-										} else {
-											client.show("folders")
-										}
-									},
-									Children: []core.Node{
-										core.Text{
-											MaxLines:      1,
-											EllipsizeMode: core.EllipsizeMiddle,
-											Style:         core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1)},
-											StyleFunc:     ui.Colored(colors.Text),
-											ContentFunc: func() string {
-												_ = client.sourceRev.Get()
-												return client.folderName()
-											},
-										},
-										core.Text{
-											MaxLines:  1,
-											Style:     core.Style{FontSize: 11.5, FontVariant: core.FontTabularNums},
-											StyleFunc: ui.Colored(colors.Muted),
-											ContentFunc: func() string {
-												_ = client.listRev.Get()
-												if len(client.groups) == 0 {
-													return ""
-												}
-												return fmt.Sprintf("· %d", len(client.groups))
-											},
-										},
-										ui.Icon(lucide.ChevronDown, 12.5, colors.Muted),
-									},
+							return core.View{
+								Style: core.Style{
+									Height:     core.Pt(34),
+									Direction:  core.Row,
+									AlignItems: core.AlignCenter,
+									Padding:    core.Symmetric(0, 12),
+									Gap:        6,
+									MaxWidth:   core.Pt(200),
 								},
-							)
-							cap.Style.Height = core.Pt(38)
-							return cap
+								StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
+								OnPress: func(core.PressEvent) {
+									if client.store == nil {
+										client.show("sources")
+									} else {
+										client.show("folders")
+									}
+								},
+								Children: []core.Node{
+									core.Text{
+										MaxLines:      1,
+										EllipsizeMode: core.EllipsizeMiddle,
+										Style:         core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1)},
+										StyleFunc:     ui.Colored(colors.Text),
+										ContentFunc: func() string {
+											_ = client.sourceRev.Get()
+											return client.folderName()
+										},
+									},
+									ui.Icon(lucide.ChevronDown, 13, colors.Muted),
+								},
+							}
 						},
 					},
 					box(fill),
@@ -642,7 +714,7 @@ func (client *app) mobileTopBar() core.Node {
 									Padding:    core.Symmetric(0, 10),
 									Gap:        5,
 								},
-								StyleFunc: func() core.Style { return client.glassCapsuleStyle(17, true) },
+								StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
 								OnPress: func(core.PressEvent) {
 									client.setSleepTimer(0, false)
 									client.toast(ui.ToastInfo, "已取消定时关闭", "")
@@ -661,25 +733,30 @@ func (client *app) mobileTopBar() core.Node {
 					core.Show{
 						When: client.focus.Get,
 						Then: func(*core.Scope) core.Node {
-							cap := client.capsule(
-								pillIcon(client.cx, "退出沉浸", lucide.Minimize2, nil, nil, func() { client.command("f") }),
-							)
-							cap.Style.Height = core.Pt(38)
-							return cap
+							return core.View{
+								Style: core.Style{
+									Width:          core.Pt(34),
+									Height:         core.Pt(34),
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+								},
+								StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
+								OnPress:   func(core.PressEvent) { client.command("f") },
+								Children:  []core.Node{ui.Icon(lucide.Minimize2, 16, colors.Text)},
+							}
 						},
 						Else: func(*core.Scope) core.Node {
-							cap := client.capsule(
-								pillIcon(client.cx, "充满画布 / 完整画面", func() *core.SVG {
-									if client.engine.fitCover.Get() {
-										return lucide.Crop()
-									}
-									return lucide.Scan()
-								}, client.engine.fitCover.Get, nil, client.toggleFit),
-								pillIcon(client.cx, "设置", lucide.SlidersHorizontal, nil, nil, func() { client.show("sort") }),
-								pillIcon(client.cx, "沉浸模式", lucide.Maximize2, nil, nil, func() { client.command("f") }),
-							)
-							cap.Style.Height = core.Pt(38)
-							return cap
+							return core.View{
+								Style: core.Style{
+									Width:          core.Pt(34),
+									Height:         core.Pt(34),
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+								},
+								StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
+								OnPress:   func(core.PressEvent) { client.command("f") },
+								Children:  []core.Node{ui.Icon(lucide.Maximize2, 16, colors.Text)},
+							}
 						},
 					},
 				},
@@ -693,13 +770,13 @@ func (client *app) fadeScrim(top bool) core.Node {
 		Position:   core.Absolute,
 		Left:       core.Pt(0),
 		Right:      core.Pt(0),
-		Height:     core.Pt(176),
+		Height:     core.Pt(210),
 		Bottom:     core.Pt(0),
-		Transition: core.Transition{Duration: 240 * time.Millisecond, Easing: core.EaseOut},
+		Transition: core.Transition{Duration: 200 * time.Millisecond, Easing: core.EaseOut},
 	}
 	angle := float32(180)
 	if top {
-		style.Height = core.Pt(88)
+		style.Height = core.Pt(80)
 		style.Top = core.Pt(0)
 		style.Bottom = core.Length{}
 		angle = 0
@@ -711,85 +788,98 @@ func (client *app) fadeScrim(top bool) core.Node {
 			if client.focus.Get() || !client.hudVisible.Get() || client.selected().ID == "" {
 				return core.Style{Opacity: core.Alpha(0)}
 			}
-			var grads []core.Gradient
-			if client.cx.Dark() {
-				grads = []core.Gradient{
-					core.LinearGradient(angle, core.RGBA(0x050810, 0), core.RGBA(0x050810, .14), core.RGBA(0x050810, .48)),
-				}
-			} else {
-				grads = []core.Gradient{
-					core.LinearGradient(angle, core.RGBA(0x050810, 0), core.RGBA(0x050810, .06), core.RGBA(0x050810, .24)),
-				}
+			return core.Style{
+				Opacity: core.Alpha(1),
+				Gradients: []core.Gradient{
+					core.LinearGradient(angle, core.RGBA(0x000000, 0), core.RGBA(0x000000, .18), core.RGBA(0x000000, .64)),
+				},
 			}
-			return core.Style{Opacity: core.Alpha(1), Gradients: grads}
 		},
 	}
 }
 
-// sidebar renders the macOS 26 Tahoe floating Liquid Glass library panel.
+// sidebar renders the ultra-clean icon-only slim left rail (no redundant text beside icons).
 func (client *app) sidebar() core.Node {
 	colors := ui.ColorsOf(client.cx)
-	topRow := core.View{
+
+	topSpacer := core.View{
 		StyleFunc: func() core.Style {
-			headerH, _, tbLeft, _ := client.headerMetrics()
-			leftPad := core.Points(12)
-			if tbLeft > 0 {
-				leftPad = max(12, tbLeft-8)
-			}
-			return core.Style{
-				Direction:  core.Row,
-				AlignItems: core.AlignCenter,
-				Height:     core.Pt(headerH),
-				Padding:    core.Edges{Left: leftPad, Right: 6},
-				Gap:        6,
-			}
+			headerH, _, _, _ := client.headerMetrics()
+			return core.Style{Height: core.Pt(headerH), Width: core.Pct(100)}
 		},
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-		Children: []core.Node{
-			core.Show{
-				When: func() bool { return desktop.TitleBar(client.cx).Left == 0 },
-				Then: func(*core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-						Children: []core.Node{
-							ui.Icon(lucide.Flower, 16, colors.Accent),
-							title(client.cx, "AcayFlower", 14.5, colors.Text),
-						},
-					}
-				},
-			},
-			box(fill),
-			pillIcon(client.cx, "收起边栏  B", lucide.PanelLeft, nil, colors.Muted, client.toggleLibrary),
-		},
 	}
 
-	// Native segmented control: NSSegmentedControl on macOS, ui.Tabs elsewhere.
-	filterTabs := core.View{
-		Style: core.Style{Padding: core.Edges{Top: 6, Bottom: 2, Left: 8, Right: 8}},
-		Children: []core.Node{
-			appSegmented(client.cx, "筛选范围", []ui.Option[string]{
-				{Value: "", Label: "全部"},
-				{Value: "收藏", Label: "收藏"},
-				{Value: "历史", Label: "历史"},
-			}, client.filterSig.Get, func(v string) {
-				client.filterSig.Set(v)
-				client.rebuild()
-			}, true, true),
+	brandMark := core.View{
+		Style: core.Style{
+			Width:          core.Pt(32),
+			Height:         core.Pt(32),
+			CornerRadius:   10,
+			BorderCurve:    core.BorderCurveContinuous,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			Margin:         core.Edges{Bottom: 8},
 		},
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Gradients: []core.Gradient{
+					core.LinearGradient(135, tiktokCyan(client.cx), roseColor(client.cx)),
+				},
+			}
+		},
+		Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+		Children: []core.Node{glyph(lucide.Flower(), 17, core.RGB(0xffffff))},
+	}
+
+	navButtons := core.Dynamic(func(*core.Scope) core.Node {
+		isGrid := client.gridMode.Get()
+		filter := client.filterSig.Get()
+		return box(
+			core.Style{AlignItems: core.AlignCenter, Gap: 6},
+			railIcon(client.cx, "推荐刷播", lucide.Play, !isGrid && filter == "", func() {
+				if filter != "" {
+					client.filterSig.Set("")
+					client.rebuild()
+				}
+				client.setGridMode(false)
+			}),
+			railIcon(client.cx, "瀑布流", lucide.LayoutGrid, isGrid, func() {
+				if filter != "" {
+					client.filterSig.Set("")
+					client.rebuild()
+				}
+				client.setGridMode(true)
+			}),
+			railIcon(client.cx, "收藏", lucide.Heart, filter == "收藏", func() {
+				client.filterSig.Set("收藏")
+				client.rebuild()
+			}),
+			railIcon(client.cx, "历史", lucide.Clock, filter == "历史", func() {
+				client.filterSig.Set("历史")
+				client.rebuild()
+			}),
+		)
+	})
+
+	sep := core.View{
+		Style:     core.Style{Width: core.Pt(24), Height: core.Pt(1), Margin: core.Symmetric(6, 0)},
+		StyleFunc: ui.Filled(colors.Line),
 	}
 
 	addSourceMenu := ui.Menu{
 		Label: "添加媒体源",
 		Face: core.View{
+			Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 			Style: core.Style{
-				Width:          core.Pt(26),
-				Height:         core.Pt(26),
-				CornerRadius:   13,
+				Width:          core.Pt(40),
+				Height:         core.Pt(40),
+				CornerRadius:   12,
+				BorderCurve:    core.BorderCurveContinuous,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
 			},
 			StyleFunc: func() core.Style { return hoverStyle(client.cx) },
-			Children:  []core.Node{ui.Icon(lucide.Plus, 15, colors.Text)},
+			Children:  []core.Node{ui.Icon(lucide.Plus, 19, colors.Muted)},
 		},
 		Children: []core.Node{
 			ui.MenuItem{Text: "打开本地文件夹…", Icon: lucide.FolderOpen, Shortcut: "mod+o", OnSelect: client.pickDirectory},
@@ -801,94 +891,47 @@ func (client *app) sidebar() core.Node {
 		},
 	}
 
-	sourcesHeader := box(
-		core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Left: 2, Right: 8, Top: 4}},
-		sectionLabel(client.cx, "媒体源"),
-		box(fill),
-		addSourceMenu,
-	)
-
-	sourceTree := core.Dynamic(func(*core.Scope) core.Node {
-		_ = client.sourceRev.Get()
-		var rows []core.Node
-		for _, store := range client.sources {
-			s := store
-			rows = append(rows, navRow(client.cx, s.Title(), lucide.HardDrive, client.store == s && client.dir == ".", func() {
-				client.scan(s, ".")
-			}))
-		}
-		if client.store != nil {
-			if client.dir != "." {
-				rows = append(rows, navRow(client.cx, "上一级 · "+path.Base(path.Dir(client.dir)), lucide.ArrowLeft, false, func() {
-					client.scan(client.store, path.Dir(client.dir))
-				}))
-			}
-			if len(client.folders) > 0 {
-				rows = append(rows, sectionLabel(client.cx, "子文件夹"))
-				for _, folder := range client.folders {
-					f := folder
-					rows = append(rows, navRow(client.cx, f.Name, lucide.Folder, false, func() {
-						client.scan(client.store, f.ID)
-					}))
-				}
-			}
-		}
-		var recents []string
-		for _, p := range client.prefs.Local {
-			already := false
-			for _, s := range client.sources {
-				if s.Key() == "local:"+p {
-					already = true
-					break
-				}
-			}
-			if !already {
-				recents = append(recents, p)
-			}
-		}
-		if len(recents) > 0 {
-			rows = append(rows, hairline(client.cx), sectionLabel(client.cx, "最近打开"))
-			for _, name := range recents {
-				p := name
-				rows = append(rows, navRow(client.cx, filepath.Base(p), lucide.Clock, false, func() {
-					client.openPath(p)
-				}))
-			}
-		}
-		if len(rows) == 0 {
-			rows = append(rows, navRow(client.cx, "打开本地文件夹…", lucide.FolderOpen, false, client.pickDirectory))
-		}
-		return core.Scroll{
-			Style:    fill.Merge(core.Style{Padding: core.Symmetric(2, 6), Gap: 2}),
-			Children: rows,
+	sourceBtn := railIcon(client.cx, "媒体源", lucide.FolderOpen, false, func() {
+		if client.store == nil {
+			client.show("sources")
+		} else {
+			client.show("folders")
 		}
 	})
 
 	footer := box(
-		core.Style{
-			Direction:  core.Row,
-			AlignItems: core.AlignCenter,
-			Padding:    core.Edges{Top: 4, Left: 6, Right: 6, Bottom: 2},
-			Gap:        4,
-		},
-		box(fill, navRow(client.cx, "播放与排序设置", lucide.SlidersHorizontal, false, func() { client.show("sort") })),
-		pillIcon(client.cx, "键盘与手势  H", lucide.Keyboard, nil, colors.Muted, func() { client.show("help") }),
+		core.Style{AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Bottom: 12}},
+		railIcon(client.cx, "播放与排序设置  S", lucide.SlidersHorizontal, false, func() { client.show("sort") }),
+		railIcon(client.cx, "快捷键与手势  H", lucide.Keyboard, false, func() { client.show("help") }),
 	)
 
 	return core.View{
 		Style: core.Style{
-			Width:    core.Pt(230),
-			Margin:   core.Edges{Top: 8, Left: 8, Bottom: 8},
-			Padding:  core.Edges{Top: 0, Bottom: 8, Left: 2, Right: 2},
-			Gap:      4,
-			Overflow: core.Hidden,
+			Width:      core.Pt(64),
+			AlignItems: core.AlignCenter,
+			Borders:    core.Edges{Right: 1},
 		},
-		StyleFunc: func() core.Style { return client.glassPanelStyle(20) },
-		Children:  []core.Node{topRow, filterTabs, sourcesHeader, sourceTree, hairline(client.cx), footer},
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Background:   colors.Surface(),
+				BorderColors: core.EdgeColors{Right: colors.Line()},
+			}
+		},
+		Children: []core.Node{
+			topSpacer,
+			brandMark,
+			navButtons,
+			sep,
+			sourceBtn,
+			addSourceMenu,
+			box(fill),
+			footer,
+		},
 	}
 }
 
-// topBar draws a calm, balanced macOS 26 Liquid Glass toolbar aligned strictly on Y = 26pt.
+// topBar renders the whisper-light floating desktop top controls:
+// Left: Source switcher pill; Right: pure-icon Queue drawer & Fullscreen buttons.
 func (client *app) topBar() core.Node {
 	colors := ui.ColorsOf(client.cx)
 
@@ -898,11 +941,11 @@ func (client *app) topBar() core.Node {
 		OnMouseLeave:  func(core.MouseEvent) { client.setHUDHover(false) },
 		StyleFunc: func() core.Style {
 			_, topBarTop, tbLeft, tbRight := client.headerMetrics()
-			left := core.Points(12)
+			left := core.Points(16)
 			if !client.libraryVisible() && tbLeft > 0 {
 				left = tbLeft + 8
 			}
-			right := core.Points(12)
+			right := core.Points(16)
 			if !client.queueVisible() && tbRight > 0 {
 				right = tbRight + 8
 			}
@@ -921,88 +964,58 @@ func (client *app) topBar() core.Node {
 			core.Show{
 				When: func() bool { return !client.focus.Get() && client.hudVisible.Get() },
 				Then: func(*core.Scope) core.Node {
-					var leftNodes []core.Node
-					leftNodes = append(leftNodes, core.Show{
-						When: func() bool { return !client.libraryVisible() },
-						Then: func(*core.Scope) core.Node {
-							if client.compact.Get() {
-								return pillIcon(client.cx, "媒体源", lucide.PanelsTopLeft, nil, nil, func() { client.show("sources") })
-							}
-							return pillIcon(client.cx, "展开边栏  B", lucide.PanelLeft, nil, nil, client.toggleLibrary)
-						},
-					})
-
-					folderBtn := core.View{
-						Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-						Style: core.Style{
-							Height:       core.Pt(28),
-							Direction:    core.Row,
-							AlignItems:   core.AlignCenter,
-							Padding:      core.Symmetric(0, 10),
-							Gap:          5,
-							CornerRadius: 14,
-							MaxWidth:     core.Pt(220),
-						},
-						StyleFunc: func() core.Style { return hoverStyle(client.cx) },
-						OnPress: func(core.PressEvent) {
-							if client.store == nil {
-								client.show("sources")
-							} else {
-								client.show("folders")
-							}
-						},
-						Children: []core.Node{
-							core.Text{
-								MaxLines:      1,
-								EllipsizeMode: core.EllipsizeMiddle,
-								Style:         core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1)},
-								StyleFunc:     ui.Colored(colors.Text),
-								ContentFunc: func() string {
-									_ = client.sourceRev.Get()
-									return client.folderName()
-								},
-							},
-							core.Text{
-								MaxLines:  1,
-								Style:     core.Style{FontSize: 11.5, FontVariant: core.FontTabularNums},
-								StyleFunc: ui.Colored(colors.Muted),
-								ContentFunc: func() string {
-									_ = client.listRev.Get()
-									if len(client.groups) == 0 {
-										return ""
-									}
-									return fmt.Sprintf("· %d", len(client.groups))
-								},
-							},
-							ui.Icon(lucide.ChevronDown, 12.5, colors.Muted),
-						},
-					}
-					leftNodes = append(leftNodes, folderBtn)
-
-					cap := client.capsule(leftNodes...)
-					cap.Style.Height = core.Pt(36)
-					cap.Style.Padding = core.Symmetric(0, 4)
-					return cap
-				},
-			},
-			core.View{
-				Style:   fill.Merge(core.Style{Height: core.Pt(36)}),
-				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-			},
-			// Center Native View Switcher: NSSegmentedControl on macOS, ui.Tabs elsewhere.
-			core.Show{
-				When: func() bool {
-					_ = client.listRev.Get()
-					return !client.focus.Get() && client.hudVisible.Get() && len(client.items) > 0
-				},
-				Then: func(*core.Scope) core.Node {
 					return core.View{
 						Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+						Style: core.Style{
+							Height:     core.Pt(32),
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Padding:    core.Symmetric(0, 4),
+							Gap:        2,
+						},
+						StyleFunc: func() core.Style { return client.frostedPillStyle(16) },
 						Children: []core.Node{
-							appSegmented(client.cx, "视图模式", []ui.Option[bool]{
-								{Value: false, Label: "流浏览"},
-								{Value: true, Label: "瀑布流"},
-							}, client.gridMode.Get, client.setGridMode, false, false),
+							core.Show{
+								When: func() bool { return !client.libraryVisible() },
+								Then: func(*core.Scope) core.Node {
+									if client.compact.Get() {
+										return pillIcon(client.cx, "媒体源", lucide.PanelsTopLeft, nil, nil, func() { client.show("sources") })
+									}
+									return pillIcon(client.cx, "展开导航  B", lucide.PanelLeft, nil, nil, client.toggleLibrary)
+								},
+							},
+							core.View{
+								Style: core.Style{
+									Height:       core.Pt(24),
+									Direction:    core.Row,
+									AlignItems:   core.AlignCenter,
+									Padding:      core.Symmetric(0, 10),
+									Gap:          5,
+									CornerRadius: 12,
+									MaxWidth:     core.Pt(220),
+								},
+								StyleFunc: func() core.Style { return hoverStyle(client.cx) },
+								OnPress: func(core.PressEvent) {
+									if client.store == nil {
+										client.show("sources")
+									} else {
+										client.show("folders")
+									}
+								},
+								Children: []core.Node{
+									core.Text{
+										MaxLines:      1,
+										EllipsizeMode: core.EllipsizeMiddle,
+										Style:         core.Style{FontSize: 12.5, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)},
+										StyleFunc:     ui.Colored(colors.Text),
+										ContentFunc: func() string {
+											_ = client.sourceRev.Get()
+											return client.folderName()
+										},
+									},
+									ui.Icon(lucide.ChevronDown, 12.5, colors.Muted),
+								},
+							},
 						},
 					}
 				},
@@ -1025,7 +1038,7 @@ func (client *app) topBar() core.Node {
 								Padding:    core.Symmetric(0, 10),
 								Gap:        5,
 							},
-							StyleFunc: func() core.Style { return client.glassCapsuleStyle(18, true) },
+							StyleFunc: func() core.Style { return client.frostedPillStyle(16) },
 							OnPress: func(core.PressEvent) {
 								client.setSleepTimer(0, false)
 								client.toast(ui.ToastInfo, "已取消定时关闭", "")
@@ -1045,44 +1058,50 @@ func (client *app) topBar() core.Node {
 			core.Show{
 				When: client.focus.Get,
 				Then: func(*core.Scope) core.Node {
-					cap := client.capsule(
-						pillIcon(client.cx, "退出沉浸  F / Esc", lucide.Minimize2, nil, nil, func() { client.command("f") }),
-					)
-					cap.Style.Height = core.Pt(36)
-					cap.Style.Padding = core.Symmetric(0, 4)
-					return cap
+					return core.View{
+						Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+						Style: core.Style{
+							Height:     core.Pt(32),
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Padding:    core.Symmetric(0, 4),
+						},
+						StyleFunc: func() core.Style { return client.frostedPillStyle(16) },
+						Children: []core.Node{
+							pillIcon(client.cx, "退出沉浸  F / Esc", lucide.Minimize2, nil, nil, func() { client.command("f") }),
+						},
+					}
 				},
 				Else: func(*core.Scope) core.Node {
 					return core.Show{
 						When: client.hudVisible.Get,
 						Then: func(*core.Scope) core.Node {
 							return core.Dynamic(func(*core.Scope) core.Node {
-								if client.gridMode.Get() {
-									cap := client.capsule(
-										pillIcon(client.cx, "排序与分组  S", lucide.ListFilter, nil, nil, func() { client.show("sort") }),
-									)
-									cap.Style.Height = core.Pt(36)
-									cap.Style.Padding = core.Symmetric(0, 4)
-									return cap
-								}
 								var actions []core.Node
-								actions = append(actions, pillIcon(client.cx, "充满画布 / 完整画面  C", func() *core.SVG {
-									if client.engine.fitCover.Get() {
-										return lucide.Crop()
-									}
-									return lucide.Scan()
-								}, client.engine.fitCover.Get, nil, client.toggleFit))
 								if !client.libraryVisible() {
-									actions = append(actions, pillIcon(client.cx, "播放与排序设置  S", lucide.SlidersHorizontal, nil, nil, func() { client.show("sort") }))
+									actions = append(actions, pillIcon(client.cx, "设置  S", lucide.SlidersHorizontal, nil, nil, func() { client.show("sort") }))
 								}
-								if !client.queueVisible() {
-									actions = append(actions, pillIcon(client.cx, "展开播放队列  Q", lucide.PanelRight, nil, nil, client.toggleQueue))
+								if !client.gridMode.Get() {
+									actions = append(actions, pillIcon(client.cx, "播放列表  Q", lucide.PanelRight, client.queueVisible, nil, client.toggleQueue))
+									actions = append(actions, pillIcon(client.cx, "全屏  F", lucide.Maximize2, nil, nil, func() { client.command("f") }))
+								} else {
+									actions = append(actions, pillIcon(client.cx, "排序与分组  S", lucide.ListFilter, nil, nil, func() { client.show("sort") }))
 								}
-								actions = append(actions, pillIcon(client.cx, "沉浸模式  F", lucide.Maximize2, nil, nil, func() { client.command("f") }))
-								cap := client.capsule(actions...)
-								cap.Style.Height = core.Pt(36)
-								cap.Style.Padding = core.Symmetric(0, 4)
-								return cap
+								if len(actions) == 0 {
+									return nil
+								}
+								return core.View{
+									Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+									Style: core.Style{
+										Height:     core.Pt(32),
+										Direction:  core.Row,
+										AlignItems: core.AlignCenter,
+										Padding:    core.Symmetric(0, 4),
+										Gap:        2,
+									},
+									StyleFunc: func() core.Style { return client.frostedPillStyle(16) },
+									Children:  actions,
+								}
 							})
 						},
 					}
@@ -1092,9 +1111,617 @@ func (client *app) topBar() core.Node {
 	}
 }
 
-// boostBanner shows a sleek top-center glass pill while long-pressing for temporary 2x/3x speed boost.
-func (client *app) boostBanner() core.Node {
+// pauseGlyph displays a subtle translucent center play glyph only when video playback is paused.
+func (client *app) pauseGlyph() core.Node {
+	white := core.RGB(0xffffff)
+	return core.Show{
+		When: func() bool {
+			_ = client.listRev.Get()
+			_ = client.rowSig.Get()
+			item := client.selected()
+			if item.ID == "" || item.Kind != source.Video || client.engine.loading.Get() {
+				return false
+			}
+			buf := client.engine.shown()
+			return buf != nil && buf.kind == source.Video && (client.engine.paused.Get() || buf.video.ended())
+		},
+		Then: func(*core.Scope) core.Node {
+			return core.View{
+				PointerEvents: core.PointerEventsNone,
+				Style:         layer().Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{
+							Width:          core.Pt(56),
+							Height:         core.Pt(56),
+							CornerRadius:   28,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							Background:     core.RGBA(0x000000, .42),
+							BackdropFilters: []core.Filter{core.Blur(10)},
+						},
+						Children: []core.Node{glyph(lucide.Play(), 24, white)},
+					},
+				},
+			}
+		},
+	}
+}
+
+// mobileLandscapeRotateBtn places a pure-icon fullscreen toggle pill right below a centered 16:9 video
+// on portrait mobile devices, keeping the landscape video uncropped and completely unobstructed.
+func (client *app) mobileLandscapeRotateBtn(stageSize *core.Signal[core.Size]) core.Node {
+	white := core.RGB(0xffffff)
+	return core.Show{
+		When: func() bool {
+			_ = client.listRev.Get()
+			_ = client.rowSig.Get()
+			item := client.selected()
+			if item.ID == "" || item.Kind != source.Video || client.focus.Get() || !client.hudVisible.Get() {
+				return false
+			}
+			sz := stageSize.Get()
+			return client.engine.isLandscape() && sz.Width > 0 && sz.Height > sz.Width
+		},
+		Then: func(*core.Scope) core.Node {
+			return core.View{
+				PointerEvents: core.PointerEventsBoxNone,
+				StyleFunc: func() core.Style {
+					sz := stageSize.Get()
+					aspect := max(1.30, client.engine.mediaAspect.Get())
+					videoH := sz.Width / core.Points(aspect)
+					top := (sz.Height+videoH)/2 + 14
+					return core.Style{
+						Position:   core.Absolute,
+						Top:        core.Pt(top),
+						Left:       core.Pt(0),
+						Right:      core.Pt(0),
+						AlignItems: core.AlignCenter,
+					}
+				},
+				Children: []core.Node{
+					core.View{
+						Label: "横屏全屏",
+						Style: core.Style{
+							Width:          core.Pt(40),
+							Height:         core.Pt(30),
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+						},
+						StyleFunc: func() core.Style { return mediaPlateStyle(15, false, 0) },
+						OnPress:   func(core.PressEvent) { client.command("f") },
+						Children:  []core.Node{glyph(lucide.Maximize2(), 15, white)},
+					},
+				},
+			}
+		},
+	}
+}
+
+// tiktokActionRail renders the pure icon-only floating action rail (ZERO text labels below icons).
+// In portrait/mobile it sits vertically on the right edge; in desktop 16:9 landscape it folds cleanly
+// into a horizontal bottom-right row above the progress line so the widescreen frame stays unobstructed.
+func (client *app) tiktokActionRail() core.Node {
+	onMobile := mobile.IsAvailable(client.cx)
+	white := core.RGB(0xffffff)
+
+	actionBtn := func(tip string, size core.Points, active func() bool, accentTint func() core.Color, content func() core.Node, press func()) core.Node {
+		circle := core.View{
+			Label: tip,
+			Style: core.Style{
+				Width:          core.Pt(size),
+				Height:         core.Pt(size),
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+			},
+			StyleFunc: func() core.Style {
+				isOn := active != nil && active()
+				c := roseColor(client.cx)
+				if accentTint != nil {
+					c = accentTint()
+				}
+				return mediaPlateStyle(size/2, isOn, c)
+			},
+			OnMouseEnter: func(core.MouseEvent) { client.setHUDHover(true) },
+			OnMouseLeave: func(core.MouseEvent) { client.setHUDHover(false) },
+			OnPress:      func(core.PressEvent) { press() },
+			Children: []core.Node{
+				core.Dynamic(func(*core.Scope) core.Node {
+					return content()
+				}),
+			},
+		}
+		if tip == "" || onMobile {
+			return circle
+		}
+		return ui.Tooltip{Text: tip, Trigger: circle}
+	}
+
+	return core.Show{
+		When: func() bool {
+			_ = client.listRev.Get()
+			_ = client.rowSig.Get()
+			return client.selected().ID != "" && !client.focus.Get() && client.hudVisible.Get()
+		},
+		Then: func(*core.Scope) core.Node {
+			return core.Dynamic(func(*core.Scope) core.Node {
+				_ = client.listRev.Get()
+				_ = client.rowSig.Get()
+				_ = client.favRev.Get()
+				item := client.selected()
+				if item.ID == "" {
+					return nil
+				}
+				eng := client.engine
+				isVideo := item.Kind == source.Video
+				liked := client.prefs.Favorites[client.key(item)]
+				desktopLand := !onMobile && eng.isLandscape()
+
+				btnSize := core.Points(38)
+				iconSize := core.Points(17)
+				if desktopLand {
+					btnSize = 34
+					iconSize = 15
+				} else if onMobile {
+					btnSize = 40
+					iconSize = 18
+				}
+
+				items := []core.Node{
+					actionBtn("收藏  L", btnSize,
+						func() bool { return liked },
+						func() core.Color { return roseColor(client.cx) },
+						func() core.Node { return glyph(lucide.Heart(), iconSize, white) },
+						client.favorite,
+					),
+					actionBtn("画幅  C", btnSize,
+						eng.fitCover.Get,
+						func() core.Color { return core.RGBA(0xffffff, .26) },
+						func() core.Node {
+							if eng.fitCover.Get() {
+								return glyph(lucide.Crop(), iconSize-1, white)
+							}
+							return glyph(lucide.Scan(), iconSize-1, white)
+						},
+						client.toggleFit,
+					),
+				}
+
+				if isVideo {
+					items = append(items,
+						actionBtn("循环  R", btnSize,
+							eng.loop.Get,
+							func() core.Color { return core.RGBA(0xffffff, .26) },
+							func() core.Node {
+								if eng.loop.Get() {
+									return glyph(lucide.Repeat1(), iconSize-1, white)
+								}
+								return glyph(lucide.Repeat(), iconSize-1, white)
+							},
+							func() { client.command("r") },
+						),
+						actionBtn("倍速  V", btnSize,
+							func() bool { return eng.rate.Get() != 1.0 },
+							func() core.Color { return core.RGBA(0xffffff, .26) },
+							func() core.Node {
+								return core.Text{
+									Content: fmt.Sprintf("%.2g×", eng.rate.Get()),
+									Style:   core.Style{FontSize: 11.5, FontWeight: ui.Bold, Color: white, FontVariant: core.FontTabularNums},
+								}
+							},
+							func() { client.command("v") },
+						),
+						actionBtn("静音  M", btnSize,
+							eng.muted.Get,
+							func() core.Color { return roseColor(client.cx) },
+							func() core.Node {
+								if eng.muted.Get() || eng.volume.Get() == 0 {
+									return glyph(lucide.VolumeX(), iconSize-1, white)
+								}
+								return glyph(lucide.Volume2(), iconSize-1, white)
+							},
+							func() { client.command("m") },
+						),
+					)
+				}
+
+				items = append(items, actionBtn("更多", btnSize, nil, nil, func() core.Node {
+					return glyph(lucide.Ellipsis(), iconSize, white)
+				}, func() { client.show("sort") }))
+
+				return core.View{
+					StyleFunc: func() core.Style {
+						if desktopLand {
+							return core.Style{
+								Position:   core.Absolute,
+								Right:      core.Pt(12),
+								Bottom:     core.Pt(24),
+								Direction:  core.Row,
+								AlignItems: core.AlignCenter,
+								Gap:        7,
+							}
+						}
+						bottom := core.Points(26)
+						if onMobile {
+							bottom = max(76, ui.TabBarInset(client.cx)+68)
+						}
+						return core.Style{
+							Position:   core.Absolute,
+							Right:      core.Pt(12),
+							Bottom:     core.Pt(bottom),
+							AlignItems: core.AlignCenter,
+							Gap:        11,
+						}
+					},
+					Children: items,
+				}
+			})
+		},
+	}
+}
+
+// tiktokFeedSteppers renders clean floating Up/Down circular icon buttons beside the desktop media card.
+func (client *app) tiktokFeedSteppers() core.Node {
+	if mobile.IsAvailable(client.cx) {
+		return nil
+	}
 	colors := ui.ColorsOf(client.cx)
+	stepBtn := func(tip string, icon func() *core.SVG, press func()) core.Node {
+		return ui.Tooltip{
+			Text: tip,
+			Trigger: core.View{
+				Label:   tip,
+				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+				Style: core.Style{
+					Width:          core.Pt(36),
+					Height:         core.Pt(36),
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+				},
+				StyleFunc: func() core.Style { return client.frostedPillStyle(18) },
+				OnPress:   func(core.PressEvent) { press() },
+				Children:  []core.Node{ui.Icon(icon, 17, colors.Text)},
+			},
+		}
+	}
+	return core.Show{
+		When: func() bool {
+			_ = client.listRev.Get()
+			return len(client.groups) > 1 && !client.focus.Get() && client.hudVisible.Get()
+		},
+		Then: func(*core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{
+					JustifyContent: core.JustifyCenter,
+					AlignItems:     core.AlignCenter,
+					Gap:            10,
+				},
+				Children: []core.Node{
+					stepBtn("上一条  ↑", lucide.ChevronUp, func() { client.move(-1, 0) }),
+					stepBtn("下一条  ↓", lucide.ChevronDown, func() { client.move(1, 0) }),
+				},
+			}
+		},
+	}
+}
+
+// tiktokCaptionOverlay renders minimal bottom-left @source and 1-line title (no noisy badge clutter).
+func (client *app) tiktokCaptionOverlay() core.Node {
+	onMobile := mobile.IsAvailable(client.cx)
+	white := core.RGB(0xffffff)
+
+	return core.Show{
+		When: func() bool {
+			_ = client.listRev.Get()
+			_ = client.rowSig.Get()
+			return client.selected().ID != "" && !client.focus.Get() && client.hudVisible.Get()
+		},
+		Then: func(*core.Scope) core.Node {
+			return core.View{
+				PointerEvents: core.PointerEventsNone,
+				StyleFunc: func() core.Style {
+					desktopLand := !onMobile && client.engine.isLandscape()
+					bottom := core.Points(24)
+					right := core.Points(62)
+					if onMobile {
+						bottom = max(74, ui.TabBarInset(client.cx)+66)
+						right = 64
+					} else if desktopLand {
+						right = 264
+					}
+					return core.Style{
+						Position: core.Absolute,
+						Left:     core.Pt(14),
+						Right:    core.Pt(right),
+						Bottom:   core.Pt(bottom),
+					}
+				},
+				Children: []core.Node{
+					core.Dynamic(func(*core.Scope) core.Node {
+						_ = client.listRev.Get()
+						_ = client.rowSig.Get()
+						_ = client.colSig.Get()
+						item := client.selected()
+						if item.ID == "" {
+							return nil
+						}
+
+						handle := core.Text{
+							Content:  "@" + client.folderName(),
+							MaxLines: 1,
+							Style: core.Style{
+								FontSize:     13.5,
+								FontWeight:   ui.Bold,
+								Color:        white,
+								ShadowColor:  core.RGBA(0x000000, .70),
+								ShadowOffset: core.Point{Y: 1},
+								ShadowRadius: 4,
+							},
+						}
+
+						titleLine := core.Text{
+							Content:       item.Name,
+							MaxLines:      1,
+							EllipsizeMode: core.EllipsizeMiddle,
+							Style: core.Style{
+								FontSize:     12,
+								Color:        core.RGBA(0xffffff, .90),
+								LineHeight:   17,
+								ShadowColor:  core.RGBA(0x000000, .72),
+								ShadowOffset: core.Point{Y: 1},
+								ShadowRadius: 4,
+							},
+						}
+
+						return core.View{
+							PointerEvents: core.PointerEventsNone,
+							Style:         core.Style{Gap: 2},
+							Children:      []core.Node{handle, titleLine},
+						}
+					}),
+				},
+			}
+		},
+	}
+}
+
+// tiktokBottomBar renders:
+// - For multi-image photo sets: N equal-width horizontal progress lines (N photos = N bars), clickable to jump.
+// - For videos: a single ultra-thin edge progress line with click/drag seek (time pill shown only while dragging).
+func (client *app) tiktokBottomBar() core.Node {
+	onMobile := mobile.IsAvailable(client.cx)
+	white := core.RGB(0xffffff)
+
+	return core.Show{
+		When: func() bool {
+			_ = client.listRev.Get()
+			_ = client.rowSig.Get()
+			item := client.selected()
+			if item.ID == "" || client.focus.Get() {
+				return false
+			}
+			// Always show photo progress lines on multi-photo sets; show video scrubber when HUD visible.
+			if item.Kind == source.Image {
+				row := client.rowSig.Get()
+				return row >= 0 && row < len(client.groups) && len(client.groups[row]) > 1
+			}
+			return client.hudVisible.Get()
+		},
+		Then: func(*core.Scope) core.Node {
+			return core.View{
+				PointerEvents: core.PointerEventsBoxNone,
+				StyleFunc: func() core.Style {
+					bottom := core.Points(8)
+					if onMobile {
+						bottom = max(12, ui.TabBarInset(client.cx)+52)
+					}
+					return core.Style{
+						Position: core.Absolute,
+						Left:     core.Pt(12),
+						Right:    core.Pt(12),
+						Bottom:   core.Pt(bottom),
+					}
+				},
+				OnMouseEnter: func(core.MouseEvent) { client.setHUDHover(true) },
+				OnMouseLeave: func(core.MouseEvent) { client.setHUDHover(false) },
+				Children: []core.Node{
+					core.Dynamic(func(*core.Scope) core.Node {
+						_ = client.listRev.Get()
+						row := client.rowSig.Get()
+						col := client.colSig.Get()
+						item := client.selected()
+						if item.ID == "" {
+							return nil
+						}
+
+						// Multi-photo carousel: N photos -> N horizontal progress lines at bottom.
+						if item.Kind == source.Image {
+							if row < 0 || row >= len(client.groups) || len(client.groups[row]) <= 1 {
+								return nil
+							}
+							batch := client.groups[row]
+							total := len(batch)
+							// Keep bars crisp even for huge albums (>24 photos).
+							const maxBars = 24
+							start, end := 0, total
+							if total > maxBars {
+								start = min(total-maxBars, max(0, col-maxBars/2))
+								end = start + maxBars
+							}
+							segs := make([]core.Node, 0, end-start)
+							for i := start; i < end; i++ {
+								idx := i
+								bg := core.RGBA(0xffffff, .30)
+								if idx < col {
+									bg = core.RGBA(0xffffff, .76)
+								} else if idx == col {
+									bg = white
+								}
+								segs = append(segs, core.View{
+									TestID: fmt.Sprintf("photo-bar-%d", idx),
+									Style: core.Style{
+										FlexGrow:       1,
+										Height:         core.Pt(14),
+										JustifyContent: core.JustifyEnd,
+										Padding:        core.Edges{Bottom: 2},
+									},
+									OnPress: func(core.PressEvent) {
+										client.wakeHUD()
+										client.move(0, idx-col)
+									},
+									Children: []core.Node{
+										core.View{
+											Style: core.Style{
+												Height:       core.Pt(3),
+												CornerRadius: 2,
+												Background:   bg,
+											},
+										},
+									},
+								})
+							}
+							return core.View{
+								TestID: "photo-bars",
+								Style: core.Style{
+									Direction:  core.Row,
+									AlignItems: core.AlignCenter,
+									Gap:        4,
+								},
+								Children: segs,
+							}
+						}
+
+						// Video item: ultra-thin single bottom seek bar.
+						if item.Kind != source.Video {
+							return nil
+						}
+						eng := client.engine
+						buf := eng.shown()
+						if buf == nil || buf.key != eng.target || buf.kind != source.Video {
+							return nil
+						}
+						media := buf.video
+						var trackWidth core.Points
+						scrubbing := core.NewSignal(client.cx, false)
+						var lastSeek time.Time
+
+						seekAt := func(x core.Points, exact bool) {
+							if trackWidth <= 0 {
+								return
+							}
+							dur := media.duration().Seconds()
+							if dur <= 0 {
+								return
+							}
+							ratio := max(0.0, min(1.0, float64(x)/float64(trackWidth)))
+							now := time.Now()
+							if !exact && now.Sub(lastSeek) < 28*time.Millisecond {
+								return
+							}
+							lastSeek = now
+							media.seek(time.Duration(ratio*dur*float64(time.Second)), exact)
+						}
+
+						timeToast := core.Show{
+							When: scrubbing.Get,
+							Then: func(*core.Scope) core.Node {
+								return core.View{
+									PointerEvents: core.PointerEventsNone,
+									Style:         core.Style{AlignItems: core.AlignCenter, Margin: core.Edges{Bottom: 6}},
+									Children: []core.Node{
+										core.View{
+											Style:     core.Style{Padding: core.Symmetric(3, 10)},
+											StyleFunc: func() core.Style { return mediaPlateStyle(12, false, 0) },
+											Children: []core.Node{
+												core.Text{
+													MaxLines: 1,
+													Style: core.Style{
+														FontSize:    12,
+														FontWeight:  ui.Semibold,
+														Color:       white,
+														FontVariant: core.FontTabularNums,
+													},
+													ContentFunc: func() string {
+														return stamp(media.position()) + " / " + stamp(media.duration())
+													},
+												},
+											},
+										},
+									},
+								}
+							},
+						}
+
+						scrubber := core.View{
+							TestID:        "video-scrubber",
+							PanActivation: core.PanActivation{ActiveOffsetX: 1},
+							Style: core.Style{
+								Height:         core.Pt(16),
+								JustifyContent: core.JustifyEnd,
+								Padding:        core.Edges{Bottom: 2},
+							},
+							OnLayout: func(b core.Bounds) { trackWidth = b.Size.Width },
+							OnPress: func(ev core.PressEvent) {
+								client.wakeHUD()
+								seekAt(ev.Position.X, true)
+							},
+							OnPan: func(ev core.PanEvent) {
+								client.wakeHUD()
+								switch ev.Phase {
+								case core.GestureBegan:
+									scrubbing.Set(true)
+									seekAt(ev.Position.X, false)
+								case core.GestureChanged:
+									seekAt(ev.Position.X, false)
+								case core.GestureEnded:
+									scrubbing.Set(false)
+									seekAt(ev.Position.X, true)
+								}
+							},
+							Children: []core.Node{
+								core.View{
+									StyleFunc: func() core.Style {
+										h := core.Points(3)
+										if scrubbing.Get() {
+											h = 5.5
+										}
+										return core.Style{
+											Height:       core.Pt(h),
+											CornerRadius: h / 2,
+											Background:   core.RGBA(0xffffff, .28),
+											Overflow:     core.Hidden,
+										}
+									},
+									Children: []core.Node{
+										core.View{
+											StyleFunc: func() core.Style {
+												pct := float32(0)
+												if d := media.duration().Seconds(); d > 0 {
+													pct = float32(min(100, max(0, media.position().Seconds()*100/d)))
+												}
+												return core.Style{
+													Height:     core.Pct(100),
+													Width:      core.Pct(pct),
+													Background: white,
+												}
+											},
+										},
+									},
+								},
+							},
+						}
+
+						return box(core.Style{}, timeToast, scrubber)
+					}),
+				},
+			}
+		},
+	}
+}
+
+// boostBanner shows a sleek top-center pill while long-pressing for temporary 2x/3x speed boost.
+func (client *app) boostBanner() core.Node {
+	white := core.RGB(0xffffff)
 	return core.Show{
 		When: func() bool { return client.boostSig.Get() > 0 },
 		Then: func(*core.Scope) core.Node {
@@ -1121,12 +1748,11 @@ func (client *app) boostBanner() core.Node {
 							Padding:    core.Symmetric(6, 14),
 							Gap:        6,
 						},
-						StyleFunc: func() core.Style { return client.glassCapsuleStyle(18, false) },
+						StyleFunc: func() core.Style { return mediaPlateStyle(18, true, roseColor(client.cx)) },
 						Children: []core.Node{
-							ui.Icon(lucide.Play, 13, colors.Accent),
+							glyph(lucide.Play(), 13, white),
 							core.Text{
-								Style:     core.Style{FontSize: 12.5, FontWeight: ui.Semibold, FontVariant: core.FontTabularNums},
-								StyleFunc: ui.Colored(colors.Text),
+								Style: core.Style{FontSize: 12.5, FontWeight: ui.Semibold, Color: white, FontVariant: core.FontTabularNums},
 								ContentFunc: func() string {
 									return fmt.Sprintf("倍速快进 %.2g×", client.boostSig.Get())
 								},
@@ -1145,20 +1771,19 @@ func (client *app) subtitleOverlay() core.Node {
 	return core.View{
 		PointerEvents: core.PointerEventsNone,
 		StyleFunc: func() core.Style {
-			bottom := core.Points(28)
+			bottom := core.Points(24)
 			if onMobile {
-				bottom = max(28, ui.TabBarInset(client.cx)+16)
+				bottom = max(24, ui.TabBarInset(client.cx)+58)
 			}
 			if client.hudVisible.Get() && !client.focus.Get() {
-				bottom += 108
+				bottom += 62
 			}
 			return core.Style{
 				Position:   core.Absolute,
-				Left:       core.Pt(24),
-				Right:      core.Pt(24),
+				Left:       core.Pt(18),
+				Right:      core.Pt(64),
 				Bottom:     core.Pt(bottom),
 				AlignItems: core.AlignCenter,
-				Transition: core.Transition{Duration: 200 * time.Millisecond, Easing: core.EaseOut},
 			}
 		},
 		Children: []core.Node{
@@ -1195,10 +1820,8 @@ func (client *app) subtitleOverlay() core.Node {
 	}
 }
 
-// whisperBar draws an unobtrusive 3pt ambient progress hairline at the bottom edge when
-// the floating playback deck auto-hides during video playback; hovering near it wakes the deck.
+// whisperBar draws an unobtrusive 3pt TikTok progress hairline at the bottom edge when HUD hides.
 func (client *app) whisperBar() core.Node {
-	colors := ui.ColorsOf(client.cx)
 	onMobile := mobile.IsAvailable(client.cx)
 	return core.Show{
 		When: func() bool {
@@ -1211,18 +1834,18 @@ func (client *app) whisperBar() core.Node {
 			return core.View{
 				OnMouseEnter: func(core.MouseEvent) { client.setHUDHover(true) },
 				StyleFunc: func() core.Style {
-					bottom := core.Points(0)
+					bottom := core.Points(8)
 					if onMobile {
-						bottom = ui.TabBarInset(client.cx)
+						bottom = max(12, ui.TabBarInset(client.cx)+52)
 					}
 					return core.Style{
 						Position:       core.Absolute,
-						Left:           core.Pt(0),
-						Right:          core.Pt(0),
+						Left:           core.Pt(12),
+						Right:          core.Pt(12),
 						Bottom:         core.Pt(bottom),
-						Height:         core.Pt(22),
+						Height:         core.Pt(16),
 						JustifyContent: core.JustifyEnd,
-						Padding:        core.Edges{Left: 18, Right: 18, Bottom: 6},
+						Padding:        core.Edges{Bottom: 2},
 					}
 				},
 				Children: []core.Node{
@@ -1230,10 +1853,8 @@ func (client *app) whisperBar() core.Node {
 						Style: core.Style{
 							Height:       core.Pt(3),
 							CornerRadius: 2,
+							Background:   core.RGBA(0xffffff, .24),
 							Overflow:     core.Hidden,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{Background: ui.Alpha(colors.Text(), 0.16)}
 						},
 						Children: []core.Node{
 							core.View{
@@ -1248,7 +1869,7 @@ func (client *app) whisperBar() core.Node {
 										Height:       core.Pct(100),
 										Width:        core.Pct(pct),
 										CornerRadius: 2,
-										Background:   colors.Accent(),
+										Background:   core.RGB(0xffffff),
 									}
 								},
 							},
@@ -1290,7 +1911,7 @@ func (client *app) centerOverlay() core.Node {
 							AlignItems:     core.AlignCenter,
 							JustifyContent: core.JustifyCenter,
 						},
-						StyleFunc: func() core.Style { return client.glassCapsuleStyle(20, false) },
+						StyleFunc: func() core.Style { return client.frostedPillStyle(18) },
 						Children:  []core.Node{appSpinner(client.cx, "正在加载", false)},
 					}
 				},
@@ -1317,7 +1938,7 @@ func (client *app) centerOverlay() core.Node {
 						Padding:        core.Symmetric(11, 18),
 						Gap:            8,
 					},
-					StyleFunc: func() core.Style { return client.glassCapsuleStyle(22, false) },
+					StyleFunc: func() core.Style { return client.frostedPillStyle(20) },
 					Children:  parts,
 				}
 			}),
@@ -1325,10 +1946,9 @@ func (client *app) centerOverlay() core.Node {
 	}
 }
 
-// emptyState renders the welcome card when no media is loaded or current filter is empty.
+// emptyState renders the clean welcome card when no media is loaded or current filter is empty.
 func (client *app) emptyState() core.Node {
 	colors := ui.ColorsOf(client.cx)
-	tints := ui.TintsOf(client.cx)
 	return core.Dynamic(func(*core.Scope) core.Node {
 		_ = client.listRev.Get()
 		_ = client.rowSig.Get()
@@ -1338,7 +1958,7 @@ func (client *app) emptyState() core.Node {
 		filter := client.filterSig.Get()
 		query := strings.TrimSpace(client.searchSig.Get())
 		heading := "AcayFlower"
-		sub := "拖入本地文件夹、视频或剧集目录，即刻开始浏览"
+		sub := "拖入本地文件夹、视频或剧集目录，即刻开始刷播"
 		if mobile.IsAvailable(client.cx) {
 			sub = "从本地文件、系统相册、SMB 或剧集订阅导入媒体"
 		}
@@ -1379,21 +1999,21 @@ func (client *app) emptyState() core.Node {
 
 		badgeBox := core.View{
 			Style: core.Style{
-				Width:          core.Pt(56),
-				Height:         core.Pt(56),
+				Width:          core.Pt(58),
+				Height:         core.Pt(58),
 				CornerRadius:   18,
 				BorderCurve:    core.BorderCurveContinuous,
-				BorderWidth:    1,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
 			},
 			StyleFunc: func() core.Style {
 				return core.Style{
-					Background:  tints.Accent(),
-					BorderColor: ui.Alpha(colors.Accent(), 0.28),
+					Gradients: []core.Gradient{
+						core.LinearGradient(135, tiktokCyan(client.cx), roseColor(client.cx)),
+					},
 				}
 			},
-			Children: []core.Node{ui.Icon(lucide.Flower, 30, colors.Accent)},
+			Children: []core.Node{glyph(lucide.Flower(), 30, core.RGB(0xffffff))},
 		}
 
 		subText := core.Text{
@@ -1405,11 +2025,11 @@ func (client *app) emptyState() core.Node {
 		card := core.View{
 			Style: core.Style{
 				AlignItems: core.AlignCenter,
-				Padding:    core.Symmetric(28, 32),
+				Padding:    core.Symmetric(30, 32),
 				Gap:        12,
 				MaxWidth:   core.Pt(380),
 			},
-			StyleFunc: func() core.Style { return client.glassPanelStyle(26) },
+			StyleFunc: func() core.Style { return client.modalSurfaceStyle(22) },
 			Children: []core.Node{
 				badgeBox,
 				title(client.cx, heading, 22, colors.Text),
@@ -1419,339 +2039,6 @@ func (client *app) emptyState() core.Node {
 		}
 		return box(layer().Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)}), card)
 	})
-}
-
-// bottomDeck renders the floating Liquid Glass media transport HUD.
-func (client *app) bottomDeck() core.Node {
-	colors := ui.ColorsOf(client.cx)
-	tints := ui.TintsOf(client.cx)
-	onMobile := mobile.IsAvailable(client.cx)
-
-	return core.Show{
-		When: func() bool {
-			_ = client.listRev.Get()
-			_ = client.rowSig.Get()
-			return client.selected().ID != "" && !client.focus.Get() && client.hudVisible.Get()
-		},
-		Then: func(*core.Scope) core.Node {
-			return core.View{
-				PointerEvents: core.PointerEventsBoxNone,
-				StyleFunc: func() core.Style {
-					bottom := core.Points(14)
-					if onMobile {
-						bottom = max(14, ui.TabBarInset(client.cx)+10)
-					}
-					return core.Style{
-						Position:   core.Absolute,
-						Left:       core.Pt(14),
-						Right:      core.Pt(14),
-						Bottom:     core.Pt(bottom),
-						AlignItems: core.AlignCenter,
-					}
-				},
-				Children: []core.Node{
-					core.Dynamic(func(*core.Scope) core.Node {
-						_ = client.listRev.Get()
-						row := client.rowSig.Get()
-						col := client.colSig.Get()
-						item := client.selected()
-						if item.ID == "" {
-							return nil
-						}
-						eng := client.engine
-
-						kindText := "视频"
-						if item.Kind == source.Image {
-							if len(client.groups[row]) > 1 {
-								kindText = "图集"
-							} else {
-								kindText = "图片"
-							}
-						}
-						kindPill := core.View{
-							Style: core.Style{
-								Padding:      core.Symmetric(3, 8),
-								CornerRadius: 99,
-							},
-							StyleFunc: ui.Filled(tints.Accent),
-							Children: []core.Node{
-								core.Text{
-									Content:   kindText,
-									Style:     core.Style{FontSize: 11, FontWeight: ui.Medium, FontVariant: core.FontTabularNums},
-									StyleFunc: ui.Colored(colors.Accent),
-								},
-							},
-						}
-
-						hwBadge := core.Show{
-							When: func() bool {
-								if item.Kind != source.Video {
-									return false
-								}
-								buf := eng.shown()
-								return buf != nil && buf.video.hardware() != ""
-							},
-							Then: func(*core.Scope) core.Node {
-								return core.View{
-									Style: core.Style{
-										Padding:      core.Symmetric(3, 6),
-										CornerRadius: 99,
-									},
-									StyleFunc: ui.Filled(tints.Accent),
-									Children: []core.Node{
-										core.Text{
-											Content:   "GPU",
-											Style:     core.Style{FontSize: 10, FontWeight: ui.Semibold},
-											StyleFunc: ui.Colored(colors.Accent),
-										},
-									},
-								}
-							},
-						}
-
-						nameText := core.Text{
-							Content:       item.Name,
-							MaxLines:      1,
-							EllipsizeMode: core.EllipsizeMiddle,
-							Style:         core.Style{FontSize: 14, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-							StyleFunc:     ui.Colored(colors.Text),
-						}
-
-						indexBadge := core.Text{
-							Content:   fmt.Sprintf("%d / %d", row+1, len(client.groups)),
-							Style:     core.Style{FontSize: 12, FontVariant: core.FontTabularNums},
-							StyleFunc: ui.Colored(colors.Muted),
-						}
-
-						favBtn := pillIcon(client.cx, "收藏  L / 双击", lucide.Heart,
-							func() bool {
-								_ = client.favRev.Get()
-								return client.prefs.Favorites[client.key(item)]
-							},
-							func() core.Color {
-								_ = client.favRev.Get()
-								if client.prefs.Favorites[client.key(item)] {
-									return roseColor(client.cx)
-								}
-								return colors.Text()
-							},
-							client.favorite,
-						)
-
-						topMeta := box(
-							core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-							kindPill, hwBadge, nameText, indexBadge, favBtn,
-						)
-
-						nodes := []core.Node{topMeta}
-						prevBtn := pillIcon(client.cx, "上一项  ↑", lucide.ChevronUp, nil, nil, func() { client.move(-1, 0) })
-						nextBtn := pillIcon(client.cx, "下一项  ↓", lucide.ChevronDown, nil, nil, func() { client.move(1, 0) })
-
-						if item.Kind == source.Image {
-							batch := client.groups[row]
-							if len(batch) > 1 {
-								limit := min(7, len(batch))
-								start := min(len(batch)-limit, max(0, col-limit/2))
-								var thumbs []core.Node
-								for i := start; i < start+limit; i++ {
-									idx := i
-									photo := batch[idx]
-									var thumb core.Node
-									if filepath.IsAbs(photo.URI) {
-										thumb = core.Image{
-											Source:     core.ImageSource{URI: photo.URI},
-											ResizeMode: core.Cover,
-											MaxPixels:  144,
-											Style:      core.Style{Width: core.Pt(40), Height: core.Pt(44), CornerRadius: 7, BorderCurve: core.BorderCurveContinuous},
-										}
-									} else {
-										thumb = title(client.cx, fmt.Sprint(idx+1), 12, colors.Text)
-									}
-									thumbs = append(thumbs, core.View{
-										Style: core.Style{
-											Padding:        core.All(2),
-											CornerRadius:   9,
-											BorderCurve:    core.BorderCurveContinuous,
-											Width:          core.Pt(46),
-											Height:         core.Pt(50),
-											AlignItems:     core.AlignCenter,
-											JustifyContent: core.JustifyCenter,
-										},
-										StyleFunc: func() core.Style {
-											if idx == col {
-												return core.Style{Background: colors.Accent()}
-											}
-											return core.Style{Background: ui.Alpha(colors.Text(), 0.08)}
-										},
-										Children: []core.Node{thumb},
-										OnPress:  func(core.PressEvent) { client.move(0, idx-col) },
-									})
-								}
-								nodes = append(nodes, box(core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, Gap: 6}, thumbs...))
-							}
-							strip := box(
-								core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
-								pillIcon(client.cx, "上一张  ←", lucide.ChevronLeft, nil, nil, func() { client.move(0, -1) }),
-								core.Text{
-									Content:   fmt.Sprintf("%d / %d", col+1, len(batch)),
-									Style:     core.Style{FontSize: 12.5, FontWeight: ui.Medium, FontVariant: core.FontTabularNums, Padding: core.Symmetric(0, 6)},
-									StyleFunc: ui.Colored(colors.Accent),
-								},
-								pillIcon(client.cx, "下一张  →", lucide.ChevronRight, nil, nil, func() { client.move(0, 1) }),
-								box(fill),
-								prevBtn,
-								nextBtn,
-							)
-							nodes = append(nodes, strip)
-						} else {
-							nodes = append(nodes, core.Dynamic(func(*core.Scope) core.Node {
-								buf := eng.shown()
-								if buf == nil || buf.key != eng.target || buf.kind != source.Video {
-									return box(
-										core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-										pillIcon(client.cx, "重试  Enter", lucide.RefreshCw, nil, nil, client.play),
-										box(fill),
-										prevBtn,
-										nextBtn,
-									)
-								}
-								media := buf.video
-								var lastSeek time.Time
-								slider := appSlider(
-									client.cx,
-									"播放进度",
-									func() float64 { return media.position().Seconds() },
-									nil,
-									func() float64 { return max(0.01, media.duration().Seconds()) },
-									func(value float64) {
-										client.wakeHUD()
-										now := time.Now()
-										if now.Sub(lastSeek) < 28*time.Millisecond {
-											return
-										}
-										lastSeek = now
-										media.seek(time.Duration(value*float64(time.Second)), false)
-									},
-									false,
-									core.Style{Width: core.Pct(100)},
-								)
-
-								playBtn := pillIcon(client.cx, "播放 / 暂停  Space", func() *core.SVG {
-									if eng.paused.Get() || media.ended() {
-										return lucide.Play()
-									}
-									return lucide.Pause()
-								}, nil, nil, func() { client.command("space") })
-
-								clock := core.Text{
-									MaxLines:  1,
-									Style:     core.Style{FontSize: 12.5, FontVariant: core.FontTabularNums},
-									StyleFunc: ui.Colored(colors.Muted),
-									ContentFunc: func() string {
-										return stamp(media.position()) + " / " + stamp(media.duration())
-									},
-								}
-
-								muteBtn := pillIcon(client.cx, "静音  M", func() *core.SVG {
-									if eng.muted.Get() || eng.volume.Get() == 0 {
-										return lucide.VolumeX()
-									}
-									if eng.volume.Get() < 0.5 {
-										return lucide.Volume1()
-									}
-									return lucide.Volume2()
-								}, eng.muted.Get, nil, func() { client.command("m") })
-
-								volSlider := core.Show{
-									When: func() bool { return !client.compact.Get() && client.cx.Env().Window().Width >= 980 },
-									Then: func(*core.Scope) core.Node {
-										return box(
-											core.Style{Width: core.Pt(74), Margin: core.Edges{Right: 4}},
-											appSlider(
-												client.cx,
-												"音量",
-												func() float64 {
-													if eng.muted.Get() {
-														return 0
-													}
-													return eng.volume.Get()
-												},
-												nil,
-												func() float64 { return 1 },
-												client.setVolume,
-												true,
-												core.Style{Width: core.Pct(100)},
-											),
-										)
-									},
-								}
-
-								rateButton := core.View{
-									Style: core.Style{
-										Height:         core.Pt(28),
-										Padding:        core.Symmetric(0, 9),
-										CornerRadius:   14,
-										AlignItems:     core.AlignCenter,
-										JustifyContent: core.JustifyCenter,
-									},
-									StyleFunc: func() core.Style {
-										return hoverStyle(client.cx).Merge(core.Style{
-											Background: ui.Alpha(colors.Text(), 0.08),
-										})
-									},
-									OnPress: func(core.PressEvent) { client.command("v") },
-									Children: []core.Node{
-										core.Text{
-											Style:     core.Style{FontSize: 12, FontWeight: ui.Medium, FontVariant: core.FontTabularNums},
-											StyleFunc: ui.Colored(colors.Text),
-											ContentFunc: func() string {
-												return fmt.Sprintf("%.2g×", eng.rate.Get())
-											},
-										},
-									},
-								}
-								var ratePill core.Node = rateButton
-								if client.cx.Env().Desktop() {
-									ratePill = ui.Tooltip{Text: "播放速度  V（长按画面可临时 2×）", Trigger: rateButton}
-								}
-
-								loopBtn := pillIcon(client.cx, "单条循环 / 自动连播  R", func() *core.SVG {
-									if eng.loop.Get() {
-										return lucide.Repeat1()
-									}
-									return lucide.Repeat()
-								}, eng.loop.Get, nil, func() { client.command("r") })
-
-								moreBtn := pillIcon(client.cx, "字幕、音轨、画质与定时", lucide.Ellipsis, nil, nil, func() {
-									client.show("sort")
-								})
-
-								bar := box(
-									core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
-									playBtn, clock, box(fill), muteBtn, volSlider, ratePill, loopBtn, moreBtn, prevBtn, nextBtn,
-								)
-								return box(core.Style{Gap: 4}, slider, bar)
-							}))
-						}
-
-						return core.View{
-							Style: core.Style{
-								Width:    core.Pct(100),
-								MaxWidth: core.Pt(660),
-								Padding:  core.Symmetric(11, 14),
-								Gap:      7,
-							},
-							StyleFunc:     func() core.Style { return client.glassCapsuleStyle(22, true) },
-							PointerEvents: core.PointerEventsAuto,
-							OnMouseEnter:  func(core.MouseEvent) { client.setHUDHover(true) },
-							OnMouseLeave:  func(core.MouseEvent) { client.setHUDHover(false) },
-							Children:      nodes,
-						}
-					}),
-				},
-			}
-		},
-	}
 }
 
 func stamp(value time.Duration) string {
@@ -1768,27 +2055,27 @@ func stamp(value time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", mins, secs)
 }
 
-// queueInspector renders the macOS 26 Tahoe floating Liquid Glass right inspector.
+// queueInspector renders the sleek TikTok Desktop right playlist drawer.
 func (client *app) queueInspector() core.Node {
 	colors := ui.ColorsOf(client.cx)
 	header := core.View{
 		StyleFunc: func() core.Style {
 			headerH, _, _, tbRight := client.headerMetrics()
-			rightPad := core.Points(4)
+			rightPad := core.Points(10)
 			if tbRight > 0 {
-				rightPad = max(4, tbRight-10+4)
+				rightPad = max(10, tbRight)
 			}
 			return core.Style{
 				Direction:  core.Row,
 				AlignItems: core.AlignCenter,
 				Height:     core.Pt(headerH),
-				Padding:    core.Edges{Left: 10, Right: rightPad},
+				Padding:    core.Edges{Left: 14, Right: rightPad},
 				Gap:        6,
 			}
 		},
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		Children: []core.Node{
-			title(client.cx, "播放队列", 14.5, colors.Text),
+			title(client.cx, "播放列表", 15, colors.Text),
 			core.Text{
 				Style:     core.Style{FontSize: 12, FontVariant: core.FontTabularNums},
 				StyleFunc: ui.Colored(colors.Muted),
@@ -1799,12 +2086,12 @@ func (client *app) queueInspector() core.Node {
 			},
 			box(fill),
 			pillIcon(client.cx, "排序与分组  S", lucide.ListFilter, nil, colors.Muted, func() { client.show("sort") }),
-			pillIcon(client.cx, "收起队列  Q", lucide.PanelRight, nil, colors.Muted, client.toggleQueue),
+			pillIcon(client.cx, "收起列表  Q", lucide.X, nil, colors.Muted, client.toggleQueue),
 		},
 	}
 
 	searchBox := box(
-		core.Style{Padding: core.Edges{Top: 6, Bottom: 2, Left: 6, Right: 6}},
+		core.Style{Padding: core.Edges{Top: 4, Bottom: 4, Left: 10, Right: 10}},
 		ui.Input{
 			Placeholder: "筛选当前列表…",
 			Value:       client.searchSig.Get,
@@ -1813,22 +2100,24 @@ func (client *app) queueInspector() core.Node {
 				client.rebuild()
 			},
 			Style: core.Style{
-				Height:       core.Pt(30),
-				CornerRadius: 10,
+				Height:       core.Pt(32),
+				CornerRadius: 16,
 			},
 		},
 	)
 
 	return core.View{
 		Style: core.Style{
-			Width:    core.Pt(272),
-			Margin:   core.Edges{Top: 8, Right: 8, Bottom: 8},
-			Padding:  core.Edges{Top: 0, Bottom: 8, Left: 4, Right: 4},
-			Gap:      4,
-			Overflow: core.Hidden,
+			Width:   core.Pt(276),
+			Borders: core.Edges{Left: 1},
 		},
-		StyleFunc: func() core.Style { return client.glassPanelStyle(20) },
-		Children:  []core.Node{header, searchBox, client.virtualQueueList(&client.queueRef)},
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Background:   colors.Surface(),
+				BorderColors: core.EdgeColors{Left: colors.Line()},
+			}
+		},
+		Children: []core.Node{header, searchBox, client.virtualQueueList(&client.queueRef)},
 	}
 }
 
@@ -1838,16 +2127,16 @@ func (client *app) virtualQueueList(ref *core.Ref) core.Node {
 	tints := ui.TintsOf(client.cx)
 	onMobile := mobile.IsAvailable(client.cx)
 	return core.List{
-		Ref:           ref,
-		Style:         fill,
+		Ref:   ref,
+		Style: fill,
 		StyleFunc: func() core.Style {
-			bottom := core.Points(4)
+			bottom := core.Points(8)
 			if onMobile {
 				bottom = 12 + ui.TabBarInset(client.cx)
 			}
-			return core.Style{Padding: core.Edges{Top: 4, Left: 4, Right: 4, Bottom: bottom}}
+			return core.Style{Padding: core.Edges{Top: 4, Left: 8, Right: 8, Bottom: bottom}}
 		},
-		EstimatedSize: 60,
+		EstimatedSize: 64,
 		Gap:           4,
 		MaxCells:      48,
 		Count: func() int {
@@ -1880,8 +2169,8 @@ func (client *app) virtualQueueList(ref *core.Ref) core.Node {
 
 			thumbNode := core.View{
 				Style: core.Style{
-					Width:          core.Pt(56),
-					Height:         core.Pt(44),
+					Width:          core.Pt(58),
+					Height:         core.Pt(46),
 					CornerRadius:   8,
 					BorderCurve:    core.BorderCurveContinuous,
 					Overflow:       core.Hidden,
@@ -1928,7 +2217,7 @@ func (client *app) virtualQueueList(ref *core.Ref) core.Node {
 									CornerRadius: 5,
 									Background:   core.RGBA(0x060a10, .68),
 								},
-								glyph(lucide.Film(), 10, core.RGB(0xffffff)),
+								glyph(lucide.Play(), 9, core.RGB(0xffffff)),
 							)
 						},
 					},
@@ -1943,7 +2232,7 @@ func (client *app) virtualQueueList(ref *core.Ref) core.Node {
 					w := ui.Regular
 					if isActive() {
 						c = colors.Accent()
-						w = ui.Medium
+						w = ui.Semibold
 					}
 					return core.Style{FontSize: 13, Color: c, FontWeight: w}
 				},
@@ -1993,22 +2282,36 @@ func (client *app) virtualQueueList(ref *core.Ref) core.Node {
 				},
 			}
 
+			activeBar := core.View{
+				StyleFunc: func() core.Style {
+					bg := core.Color(0)
+					if isActive() {
+						bg = colors.Accent()
+					}
+					return core.Style{
+						Width:        core.Pt(3),
+						Height:       core.Pt(24),
+						CornerRadius: 2,
+						Background:   bg,
+						FlexShrink:   core.NoShrink,
+					}
+				},
+			}
+
 			return core.View{
 				Style: core.Style{
-					MinHeight:    core.Pt(56),
+					MinHeight:    core.Pt(58),
 					Direction:    core.Row,
 					AlignItems:   core.AlignCenter,
 					Padding:      core.Symmetric(6, 8),
-					Gap:          10,
-					CornerRadius: 12,
+					Gap:          9,
+					CornerRadius: 10,
 					BorderCurve:  core.BorderCurveContinuous,
 				},
 				StyleFunc: func() core.Style {
 					s := hoverStyle(client.cx)
 					if isActive() {
 						s.Background = tints.Accent()
-						s.BorderColor = ui.Alpha(colors.Accent(), 0.28)
-						s.BorderWidth = 1
 					}
 					return s
 				},
@@ -2022,6 +2325,7 @@ func (client *app) virtualQueueList(ref *core.Ref) core.Node {
 					}
 				},
 				Children: []core.Node{
+					activeBar,
 					thumbNode,
 					box(fill.Merge(core.Style{Gap: 3}), nameText, subText),
 					favDot,
@@ -2044,7 +2348,7 @@ func formatBytes(n int64) string {
 	}
 }
 
-// dialogs renders adaptive native ui.Dialog modals (centered glass modal on desktop, native-proportioned bottom sheet on mobile).
+// dialogs renders adaptive native ui.Dialog modals (centered modal on desktop, bottom sheet on mobile).
 func (client *app) dialogs() core.Node {
 	colors := ui.ColorsOf(client.cx)
 	return ui.Dialog{
@@ -2061,7 +2365,7 @@ func (client *app) dialogs() core.Node {
 				"smb":     "连接 SMB 服务器",
 				"drama":   "短剧目录订阅",
 				"help":    "键盘与手势指南",
-				"queue":   "播放队列",
+				"queue":   "播放列表",
 				"sort":    "播放与文件夹设置",
 			}
 			return labels[client.panelSig.Get()]
@@ -2073,7 +2377,7 @@ func (client *app) dialogs() core.Node {
 			if client.compact.Get() {
 				return core.Style{}
 			}
-			return client.glassPanelStyle(24).Merge(core.Style{
+			return client.modalSurfaceStyle(18).Merge(core.Style{
 				MaxWidth: core.Pt(476),
 			})
 		},
@@ -2558,7 +2862,7 @@ func (client *app) helpDialogBody() core.Node {
 		{"双指捏合 / C", "切换充满画布 / 完整画面"},
 		{"J / K  与  , / .", "进退 5 秒  /  逐帧步进"},
 		{"M / V / R", "静音 / 倍速记忆 / 循环或连播"},
-		{"B / Q / F / G", "边栏 / 播放队列 / 沉浸模式 / 瀑布流网格"},
+		{"B / Q / F / G", "导航栏 / 播放列表 / 沉浸模式 / 瀑布流"},
 		{"O / S / H", "打开目录 / 播放与字幕设置 / 指南"},
 		{"右键画面", "音轨、字幕、画质增强、定时关闭与复制文件"},
 	}

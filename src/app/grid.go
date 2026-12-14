@@ -227,7 +227,7 @@ func (client *app) masonryView(stageSize *core.Signal[core.Size], scrollRef *cor
 							Padding: core.Symmetric(8, 18),
 						},
 						StyleFunc: func() core.Style {
-							return client.glassCapsuleStyle(18, true)
+							return client.frostedPillStyle(18)
 						},
 						OnPress: func(core.PressEvent) {
 							client.gridLimit.Set(shown + gridPageStep)
@@ -327,7 +327,7 @@ func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 		},
 	}
 
-	// Top-right media kind badge (video play mark or multi-photo stack count).
+	// Top-right media kind badge (pure icon only: video play or multi-photo stack).
 	var topBadge core.Node
 	if isVideo {
 		topBadge = box(
@@ -340,7 +340,7 @@ func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 				Width:          core.Pt(26),
 				Height:         core.Pt(26),
 				CornerRadius:   13,
-				Background:     core.RGBA(0x070b12, .62),
+				Background:     core.RGBA(0x070b12, .56),
 				BorderWidth:    1,
 				BorderColor:    core.RGBA(0xffffff, .16),
 			},
@@ -349,20 +349,19 @@ func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 	} else if len(batch) > 1 {
 		topBadge = box(
 			core.Style{
-				Position:     core.Absolute,
-				Top:          core.Pt(8),
-				Right:        core.Pt(8),
-				Direction:    core.Row,
-				AlignItems:   core.AlignCenter,
-				Padding:      core.Symmetric(3, 7),
-				Gap:          4,
-				CornerRadius: 99,
-				Background:   core.RGBA(0x070b12, .62),
-				BorderWidth:  1,
-				BorderColor:  core.RGBA(0xffffff, .16),
+				Position:       core.Absolute,
+				Top:            core.Pt(8),
+				Right:          core.Pt(8),
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Width:          core.Pt(26),
+				Height:         core.Pt(26),
+				CornerRadius:   13,
+				Background:     core.RGBA(0x070b12, .56),
+				BorderWidth:    1,
+				BorderColor:    core.RGBA(0xffffff, .16),
 			},
-			ui.Icon(lucide.Images, 10.5, colors.Accent),
-			core.Text{Content: fmt.Sprint(len(batch)), Style: core.Style{FontSize: 10.5, FontWeight: core.FontWeightSemibold, Color: stageWhite, FontVariant: core.FontTabularNums}},
+			glyph(lucide.Images(), 12, stageWhite),
 		)
 	}
 
@@ -396,6 +395,38 @@ func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 		},
 	}
 
+	// Multi-photo sets display N thin horizontal progress bars right above the title.
+	var miniBars core.Node
+	if !isVideo && len(batch) > 1 {
+		barCount := min(len(batch), 12)
+		segs := make([]core.Node, 0, barCount)
+		for i := 0; i < barCount; i++ {
+			bg := core.RGBA(0xffffff, .42)
+			if i == 0 {
+				bg = stageWhite
+			}
+			segs = append(segs, core.View{
+				Style: core.Style{
+					FlexGrow:     1,
+					Height:       core.Pt(2),
+					CornerRadius: 1,
+					Background:   bg,
+				},
+			})
+		}
+		miniBars = box(
+			core.Style{
+				Position:  core.Absolute,
+				Left:      core.Pt(10),
+				Right:     core.Pt(10),
+				Bottom:    core.Pt(27),
+				Direction: core.Row,
+				Gap:       3,
+			},
+			segs...,
+		)
+	}
+
 	// Bottom caption stays intentionally quiet: the media badges carry type and count.
 	caption := box(
 		core.Style{
@@ -417,15 +448,18 @@ func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 	if topBadge != nil {
 		children = append(children, topBadge)
 	}
+	if miniBars != nil {
+		children = append(children, miniBars)
+	}
 	children = append(children, caption)
 
 	return core.View{
 		Style: core.Style{
 			Height:       core.Pt(cardH),
-			CornerRadius: 16,
+			CornerRadius: 12,
 			BorderCurve:  core.BorderCurveContinuous,
 			Overflow:     core.Hidden,
-			Transition:   core.Transition{Duration: 140 * time.Millisecond, Easing: core.EaseOut},
+			Transition:   core.Transition{Duration: 120 * time.Millisecond, Easing: core.EaseOut},
 		},
 		StyleFunc: func() core.Style {
 			s := core.Style{

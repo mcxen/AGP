@@ -19,7 +19,7 @@ func appSlider(cx *core.Scope, label string, value, minVal, maxVal func() float6
 		if small {
 			sz = "small"
 		}
-		st := core.Style{Width: core.Pct(100)}.Merge(style)
+		st := core.Style{Width: core.Pct(100), MinHeight: core.Pt(24)}.Merge(style)
 		return core.Native{
 			Component: sliderComponent,
 			Label:     label,
@@ -74,7 +74,7 @@ func appSegmented[T comparable](cx *core.Scope, label string, options []ui.Optio
 		if small {
 			sz = "small"
 		}
-		st := core.Style{}
+		st := core.Style{MinHeight: core.Pt(28), MinWidth: core.Pt(110)}
 		if equal {
 			st.AlignSelf = core.AlignStretch
 		}

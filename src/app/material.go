@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
 	xdraw "golang.org/x/image/draw"
 )
@@ -14,15 +13,19 @@ var fill = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}
 
 func roseColor(cx *core.Scope) core.Color {
 	if cx.Dark() {
-		return core.RGB(0xff5b7f)
+		return core.RGB(0xff3b5c)
 	}
-	return core.RGB(0xff2d55)
+	return core.RGB(0xfe2c55)
+}
+
+func tiktokCyan(cx *core.Scope) core.Color {
+	if cx.Dark() {
+		return core.RGB(0x25f4ee)
+	}
+	return core.RGB(0x00a8a0)
 }
 
 func stageBackdropColor(cx *core.Scope) core.Color {
-	if desktop.ShowsMaterial(cx) {
-		return 0
-	}
 	return ui.ColorsOf(cx).Background()
 }
 
@@ -103,7 +106,7 @@ func clampByte(v int) int {
 	return v
 }
 
-// backdrop draws a light, system-adaptive ambient field behind the media stage.
+// stageAmbient draws a soft ambient glow from the active media item behind the theater stage.
 func (client *app) backdrop() core.Node {
 	cx := client.cx
 	return core.View{
@@ -117,9 +120,9 @@ func (client *app) backdrop() core.Node {
 			core.Image{
 				ResizeMode: core.Stretch,
 				StyleFunc: func() core.Style {
-					alpha := float32(0.16)
+					alpha := float32(0.12)
 					if cx.Dark() {
-						alpha = 0.56
+						alpha = 0.42
 					}
 					return layer().Merge(core.Style{Opacity: core.Alpha(alpha)})
 				},
@@ -135,13 +138,9 @@ func (client *app) backdrop() core.Node {
 				StyleFunc: func() core.Style {
 					s := layer()
 					if cx.Dark() {
-						s.Gradients = []core.Gradient{
-							core.LinearGradient(180, core.RGBA(0x040812, .12), core.RGBA(0x070d18, .22), core.RGBA(0x04070e, .46)),
-						}
+						s.Background = core.RGBA(0x070709, .54)
 					} else {
-						s.Gradients = []core.Gradient{
-							core.LinearGradient(180, core.RGBA(0xffffff, .38), core.RGBA(0xf6f8f7, .24), core.RGBA(0xf2f4f3, .42)),
-						}
+						s.Background = core.RGBA(0xf7f7f8, .66)
 					}
 					return s
 				},
@@ -150,61 +149,63 @@ func (client *app) backdrop() core.Node {
 	}
 }
 
-func (client *app) glassStyle(radius core.Points, darkOpacity, lightOpacity float32, interactive bool) core.Style {
+func (client *app) frostedPillStyle(radius core.Points) core.Style {
 	cx := client.cx
 	colors := ui.ColorsOf(cx)
-	dark := cx.Dark()
-	bg := ui.Alpha(colors.Surface(), lightOpacity)
-	border := core.RGBA(0x000000, .09)
-	shadow := core.RGBA(0x000000, .10)
-	if dark {
-		bg = ui.Alpha(colors.Surface(), darkOpacity)
-		border = core.RGBA(0xffffff, .14)
-		shadow = core.RGBA(0x00030a, .26)
+	bg := ui.Alpha(colors.Surface(), 0.84)
+	if cx.Env().IncreaseContrast() {
+		return core.Style{
+			Background:   colors.Surface(),
+			CornerRadius: radius,
+			BorderCurve:  core.BorderCurveContinuous,
+			BorderWidth:  1,
+			BorderColor:  colors.Border(),
+		}
 	}
-	s := core.Style{
-		Background:   bg,
+	return core.Style{
+		Background:      bg,
+		CornerRadius:    radius,
+		BorderCurve:     core.BorderCurveContinuous,
+		BorderWidth:     1,
+		BorderColor:     colors.Border(),
+		BackdropFilters: []core.Filter{core.Blur(20), core.Saturate(1.25)},
+		ShadowColor:     core.RGBA(0x000000, .10),
+		ShadowOffset:    core.Point{Y: 4},
+		ShadowRadius:    12,
+	}
+}
+
+func (client *app) modalSurfaceStyle(radius core.Points) core.Style {
+	colors := ui.ColorsOf(client.cx)
+	return core.Style{
+		Background:   colors.Surface(),
 		CornerRadius: radius,
 		BorderCurve:  core.BorderCurveContinuous,
-		BorderColor:  border,
 		BorderWidth:  1,
-		ShadowColor:  shadow,
-		ShadowOffset: core.Point{Y: 6},
-		ShadowRadius: 16,
+		BorderColor:  colors.Border(),
+		ShadowColor:  core.RGBA(0x000000, .20),
+		ShadowOffset: core.Point{Y: 12},
+		ShadowRadius: 32,
 	}
-	if cx.Env().IncreaseContrast() {
-		s.Background = colors.Surface()
-		s.BorderColor = colors.Border()
-		return s
+}
+
+func mediaPlateStyle(radius core.Points, active bool, accent core.Color) core.Style {
+	bg := core.RGBA(0x111116, .48)
+	border := core.RGBA(0xffffff, .16)
+	if active {
+		bg = accent
+		border = ui.Alpha(core.RGB(0xffffff), .28)
 	}
-	s.BackdropFilters = []core.Filter{core.Blur(24), core.Saturate(1.34)}
-	s.GlassEffect = core.GlassRegular
-	s.GlassInteractive = interactive
-	return s
-}
-
-func (client *app) glassPanelStyle(radius core.Points) core.Style {
-	return client.glassStyle(radius, .46, .62, false)
-}
-
-func (client *app) glassCapsuleStyle(radius core.Points, interactive bool) core.Style {
-	return client.glassStyle(radius, .42, .58, interactive)
-}
-
-// capsule wraps a horizontal cluster of toolbar controls in a native Liquid Glass pill.
-func (client *app) capsule(nodes ...core.Node) core.View {
-	return core.View{
-		Style: core.Style{
-			Direction:  core.Row,
-			AlignItems: core.AlignCenter,
-			Padding:    core.All(4),
-			Gap:        2,
-		},
-		StyleFunc: func() core.Style {
-			return client.glassCapsuleStyle(22, false)
-		},
-		Desktop:  core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-		Children: nodes,
+	return core.Style{
+		Background:      bg,
+		CornerRadius:    radius,
+		BorderCurve:     core.BorderCurveContinuous,
+		BorderWidth:     1,
+		BorderColor:     border,
+		BackdropFilters: []core.Filter{core.Blur(16)},
+		Hover:           &core.Style{Background: core.RGBA(0x18181f, .68)},
+		Active:          &core.Style{Opacity: core.Alpha(0.84)},
+		Transition:      core.Transition{Duration: 120 * time.Millisecond, Easing: core.EaseOut},
 	}
 }
 
@@ -213,7 +214,7 @@ func hoverStyle(cx *core.Scope) core.Style {
 	return core.Style{
 		Hover:      &core.Style{Background: colors.Hover()},
 		Active:     &core.Style{Background: colors.Pressed()},
-		Transition: core.Transition{Duration: 120 * time.Millisecond, Easing: core.EaseOut},
+		Transition: core.Transition{Duration: 110 * time.Millisecond, Easing: core.EaseOut},
 	}
 }
 
@@ -222,7 +223,7 @@ func hairline(cx *core.Scope) core.Node {
 	return core.View{
 		Style: core.Style{
 			Height: core.Pt(1),
-			Margin: core.Symmetric(6, 10),
+			Margin: core.Symmetric(6, 12),
 		},
 		StyleFunc: ui.Filled(colors.Line),
 	}
@@ -231,6 +232,6 @@ func hairline(cx *core.Scope) core.Node {
 func sectionLabel(cx *core.Scope, label string) core.Text {
 	colors := ui.ColorsOf(cx)
 	text := ui.Text(label, 11.5, ui.Semibold, colors.Faint)
-	text.Style.Margin = core.Edges{Left: 10, Top: 4, Bottom: 2}
+	text.Style.Margin = core.Edges{Left: 12, Top: 4, Bottom: 2}
 	return text
 }
