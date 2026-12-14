@@ -1,0 +1,208 @@
+name: Release Multi-Platform
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Build version (e.g. 0.1.0)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+env:
+  GOTOOLCHAIN: auto
+
+jobs:
+  test:
+    name: Test & Vet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: true
+
+      - name: Vet and test
+        run: |
+          go version
+          go vet ./...
+          go test -count=1 ./...
+
+  build-apple:
+    name: Build macOS (arm64/x64) & iOS/iPadOS (Universal IPA)
+    needs: test
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: true
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.1.0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build macOS (arm64, x64) and iOS/iPadOS Universal IPA
+        run: |
+          go tool nsgo build -version "${{ steps.ver.outputs.version }}" -target macos_arm64,macos_x64,ios
+          ls -lh dist/releases
+
+      - name: Upload Apple release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apple
+          path: |
+            dist/releases/*.dmg
+            dist/releases/*.ipa
+            dist/releases/*.sha256
+            dist/releases/install.sh
+
+  build-windows-linux:
+    name: Build Windows (x64/arm64) & Linux (x64)
+    needs: test
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: true
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.1.0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Windows (x64, arm64) and Linux (x64)
+        run: |
+          go tool nsgo build -version "${{ steps.ver.outputs.version }}" -target windows_x64,windows_arm64,linux_x64
+          ls -lh dist/releases
+
+      - name: Upload Windows & Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-linux
+          path: |
+            dist/releases/*.exe
+            dist/releases/*.deb
+            dist/releases/*.pkg.tar.*
+            dist/releases/*.tar.gz
+            dist/releases/*.AppImage
+            dist/releases/*.sha256
+            dist/releases/install.ps1
+          if-no-files-found: ignore
+
+  build-android:
+    name: Build Android (arm64 APK)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: true
+
+      - name: Ensure Android NDK is available
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "${ANDROID_NDK_ROOT:-}" ] || [ ! -d "${ANDROID_NDK_ROOT}" ]; then
+            NDK_DIR=$(ls -d "${ANDROID_HOME}/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -z "$NDK_DIR" ]; then
+              yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" >/dev/null
+              NDK_DIR="${ANDROID_HOME}/ndk/27.2.12479018"
+            fi
+            echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
+            echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          fi
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.1.0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Android arm64 APK
+        run: |
+          go tool nsgo build -version "${{ steps.ver.outputs.version }}" -target android_arm64
+          ls -lh dist/releases
+
+      - name: Upload Android release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: |
+            dist/releases/*.apk
+            dist/releases/*.sha256
+
+  release:
+    name: Publish Open GitHub Release
+    needs: [build-apple, build-windows-linux, build-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify collected assets
+        run: ls -lh release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: AcayFlower ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            ## AcayFlower ${{ github.ref_name }} 全平台开放发行版
+
+            ### 下载说明
+            - **macOS (Apple Silicon / Intel)**：`acayflower-*-macos-arm64.dmg` / `acayflower-*-macos-x64.dmg`
+            - **Windows (x64 / ARM64)**：`acayflower-*-windows-x64-setup.exe` / `acayflower-*-windows-arm64-setup.exe`
+            - **iOS & iPadOS（通用包，iPhone + iPad）**：`acayflower-*-ios.ipa`（未签名通用 IPA，可通过 TrollStore / AltStore / SideStore / Sideloadly 安装）
+            - **Android (ARM64)**：`acayflower-*-android-arm64.apk`
+            - **Linux (x64)**：`.deb` / `.pkg.tar.*` 安装包
+
+            ### 核心特性
+            - 全端跟随系统浅/深色外观与原生控件（macOS / iOS / iPadOS / Windows / Android）
+            - 极简纯 Icon TikTok 风格竖屏刷播、图集底部 N 条分段进度横线、横屏 16:9 自动舒展画布
+            - 内置纯 Go MoeJS 媒体插件运行时（支持 `.bar` / `.mjs` / `.ts` / `index.json` / `sources.json`）
+          files: release-assets/*

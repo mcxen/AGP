@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	maxHTMLBytes  = 8 << 20
-	maxImageBytes = 48 << 20
+	maxHTMLBytes  = 32 << 20
+	maxImageBytes = 128 << 20
 	defaultUA     = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 )
 
@@ -52,7 +52,7 @@ type ClientOptions struct {
 func NewClient(opts ClientOptions) *Client {
 	conc := opts.Concurrency
 	if conc <= 0 {
-		conc = 2
+		conc = 4
 	}
 	retries := opts.Retries
 	if retries <= 0 {
@@ -68,15 +68,15 @@ func NewClient(opts ClientOptions) *Client {
 	}
 	base := opts.HTTPClient
 	if base == nil {
-		base = &http.Client{Timeout: 15 * time.Second}
+		base = &http.Client{Timeout: 20 * time.Second}
 	}
 	cloned := *base
 	cloned.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) > 5 {
+		if len(via) > 10 {
 			return errors.New("重定向次数过多")
 		}
-		if !OriginAllowed(req.URL.String(), c.origins, c.allowLoopback) {
-			return fmt.Errorf("重定向目标不在插件允许域名内: %s", req.URL.Hostname())
+		if !IsWebURL(req.URL.String()) {
+			return fmt.Errorf("无效的重定向地址: %s", req.URL.String())
 		}
 		return nil
 	}
@@ -142,10 +142,10 @@ func retryDelay(resp *http.Response, attempt int) time.Duration {
 	return d
 }
 
-// GetBytes fetches raw bytes from an allowlisted URL with rate limiting and retry.
+// GetBytes fetches raw bytes from an HTTP(S) URL with concurrency control and retry.
 func (c *Client) GetBytes(ctx context.Context, rawURL, accept string, limit int64) ([]byte, error) {
-	if !OriginAllowed(rawURL, c.origins, c.allowLoopback) {
-		return nil, fmt.Errorf("地址超出插件声明的网络权限: %s", rawURL)
+	if !IsWebURL(rawURL) {
+		return nil, fmt.Errorf("无效的网络地址: %s", rawURL)
 	}
 	var lastErr error
 	for attempt := 0; attempt <= c.retries; attempt++ {
@@ -246,11 +246,11 @@ func newMediaProxy(origins []string, referer string, allowLoopback bool) (*media
 		client: &http.Client{
 			Timeout: 0, // streaming video may last minutes
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
-				if len(via) > 5 {
+				if len(via) > 10 {
 					return errors.New("too many redirects")
 				}
-				if !OriginAllowed(req.URL.String(), origins, allowLoopback) {
-					return errors.New("disallowed redirect origin")
+				if !IsWebURL(req.URL.String()) {
+					return errors.New("invalid redirect url")
 				}
 				return nil
 			},
@@ -301,8 +301,8 @@ func (p *mediaProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	remoteURL := val.(string)
-	if !OriginAllowed(remoteURL, p.origins, p.loopOK) {
-		http.Error(w, "forbidden origin", http.StatusForbidden)
+	if !IsWebURL(remoteURL) {
+		http.Error(w, "invalid remote url", http.StatusBadRequest)
 		return
 	}
 	upReq, err := http.NewRequestWithContext(r.Context(), r.Method, remoteURL, nil)

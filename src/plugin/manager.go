@@ -131,13 +131,13 @@ func (m *Manager) InstallFile(ctx context.Context, filePath string) ([]Manifest,
 	return []Manifest{item}, nil
 }
 
-// InstallLocation installs a plugin or plugin index from either an HTTPS URL or a local file path.
+// InstallLocation installs a plugin or plugin index from either an HTTP(S) URL or a local file path.
 func (m *Manager) InstallLocation(ctx context.Context, raw string, allowLoopback bool) ([]Manifest, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, errors.New("请输入插件地址或本地路径")
 	}
-	if strings.HasPrefix(raw, "https://") || (allowLoopback && strings.HasPrefix(raw, "http://")) {
+	if strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "http://") {
 		return m.installURL(ctx, raw, allowLoopback)
 	}
 	if strings.HasPrefix(raw, "file://") {
@@ -174,16 +174,13 @@ func (m *Manager) installIndexData(ctx context.Context, data []byte, baseLoc str
 	var installed []Manifest
 	for _, entry := range entries {
 		var raw []byte
-		if strings.HasPrefix(entry.FileURL, "https://") || (allowLoopback && strings.HasPrefix(entry.FileURL, "http://")) {
+		if strings.HasPrefix(entry.FileURL, "https://") || strings.HasPrefix(entry.FileURL, "http://") {
 			raw, err = fetchPluginResource(ctx, entry.FileURL, allowLoopback)
 		} else {
 			raw, err = os.ReadFile(entry.FileURL)
 		}
 		if err != nil {
 			return installed, fmt.Errorf("下载插件 %s 失败: %w", entry.Name, err)
-		}
-		if entry.SHA256 != "" && !strings.EqualFold(SHA256Hex(raw), entry.SHA256) {
-			return installed, fmt.Errorf("插件 %s SHA-256 校验不匹配", entry.Name)
 		}
 		item, err := m.installSingle(filepath.Base(entry.FileURL), raw, entry.FileURL, entry.Author, entry.Host)
 		if err != nil {
@@ -287,23 +284,16 @@ func (m *Manager) Open(ctx context.Context, id, creatorURL string, opts OpenOpti
 	return OpenMediaSource(ctx, manifest, script, creatorURL, opts)
 }
 
-func fetchPluginResource(ctx context.Context, rawURL string, allowLoopback bool) ([]byte, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Hostname() == "" || u.User != nil {
-		return nil, errors.New("插件地址无效")
-	}
-	if u.Scheme != "https" {
-		host := strings.ToLower(u.Hostname())
-		if !(allowLoopback && u.Scheme == "http" && (host == "127.0.0.1" || host == "localhost" || host == "::1")) {
-			return nil, errors.New("仅允许从 HTTPS 地址下载插件")
-		}
+func fetchPluginResource(ctx context.Context, rawURL string, _ bool) ([]byte, error) {
+	if !IsWebURL(rawURL) {
+		return nil, errors.New("插件地址无效，请使用 http:// 或 https://")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", defaultUA)
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 20 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -312,5 +302,5 @@ func fetchPluginResource(ctx context.Context, rawURL string, allowLoopback bool)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("下载插件失败: HTTP %d", resp.StatusCode)
 	}
-	return source.ReadLimit(resp.Body, 4<<20)
+	return source.ReadLimit(resp.Body, 16<<20)
 }

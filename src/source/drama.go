@@ -37,19 +37,23 @@ func ReadLimit(reader io.Reader, limit int64) ([]byte, error) {
 
 func webAddress(raw string) bool {
 	parsed, err := url.Parse(raw)
-	return err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil
+	if err != nil || parsed.Hostname() == "" {
+		return false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	return scheme == "https" || scheme == "http"
 }
 
 func Subscribe(ctx context.Context, address string) (*Collection, error) {
 	if !webAddress(address) {
-		return nil, errors.New("请输入 HTTPS 目录地址")
+		return nil, errors.New("请输入有效的 HTTP(S) 目录地址")
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
-	client := http.Client{Timeout: 15 * time.Second, CheckRedirect: func(request *http.Request, via []*http.Request) error {
-		if len(via) > 4 || !webAddress(request.URL.String()) {
+	client := http.Client{Timeout: 20 * time.Second, CheckRedirect: func(request *http.Request, via []*http.Request) error {
+		if len(via) > 10 || !webAddress(request.URL.String()) {
 			return errors.New("目录重定向无效")
 		}
 		return nil
@@ -66,7 +70,7 @@ func Subscribe(ctx context.Context, address string) (*Collection, error) {
 }
 
 func Import(reader io.Reader, key string) (*Collection, error) {
-	data, err := ReadLimit(reader, 4<<20)
+	data, err := ReadLimit(reader, 16<<20)
 	if err != nil {
 		return nil, err
 	}

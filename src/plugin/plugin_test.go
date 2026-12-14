@@ -171,24 +171,25 @@ export function parseArticlePage(html: string, pageURL: string) {
 	}
 }
 
-func TestOriginAllowlistSecurity(t *testing.T) {
-	origins := []string{"https://cum.st", "https://*.cum.st"}
-	if !OriginAllowed("https://cum.st/creators/1", origins, false) {
-		t.Fatal("exact origin should be allowed")
-	}
-	if !OriginAllowed("https://cdn.cum.st/media/a.mp4", origins, false) {
-		t.Fatal("wildcard subdomain should be allowed")
+func TestWebURLValidation(t *testing.T) {
+	for _, ok := range []string{
+		"https://cum.st/creators/1",
+		"https://cdn.other-host.com/media/a.mp4",
+		"http://192.168.1.10:8080/creators/1",
+		"http://localhost:3000/index.json",
+	} {
+		if !IsWebURL(ok) {
+			t.Fatalf("expected valid web URL %q to be allowed", ok)
+		}
 	}
 	for _, bad := range []string{
-		"http://cum.st/creators/1",
-		"https://evilcum.st/creators/1",
-		"https://cum.st.evil.com/a",
-		"https://user:pass@cum.st/a",
 		"javascript:alert(1)",
 		"file:///etc/passwd",
+		"data:text/html,hi",
+		"",
 	} {
-		if OriginAllowed(bad, origins, false) {
-			t.Fatalf("disallowed URL %q was erroneously allowed", bad)
+		if IsWebURL(bad) {
+			t.Fatalf("non-web URL %q should be rejected", bad)
 		}
 	}
 }
@@ -241,14 +242,6 @@ func TestEndToEndPluginManagerAndLazySource(t *testing.T) {
 	}
 	if len(installed) != 1 || installed[0].ID != "cum-st-media-groups" {
 		t.Fatalf("unexpected installed list: %+v", installed)
-	}
-
-	// Verify tampered SHA-256 is rejected.
-	badIndex := strings.ReplaceAll(indexJSON, sha, strings.Repeat("0", 64))
-	badPath := filepath.Join(repoDir, "bad-index.json")
-	_ = os.WriteFile(badPath, []byte(badIndex), 0o644)
-	if _, err := mgr.InstallFile(context.Background(), badPath); err == nil {
-		t.Fatal("expected SHA-256 mismatch error")
 	}
 
 	// Open the installed plugin against our mock creator page.

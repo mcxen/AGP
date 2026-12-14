@@ -48,7 +48,7 @@ type Runtime struct {
 	fnNormalize goja.Callable
 }
 
-const defaultCallTimeout = 5 * time.Second
+const defaultCallTimeout = 15 * time.Second
 
 // NewRuntime compiles and loads a MoeJS adapter script (.mjs/.js/.ts or <script> from .bar).
 func NewRuntime(script string) (*Runtime, error) {

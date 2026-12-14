@@ -48,6 +48,23 @@ func railIcon(cx *core.Scope, tip string, icon func() *core.SVG, active bool, pr
 	if active {
 		fg = colors.Accent
 	}
+	var children []core.Node
+	if active {
+		children = append(children, core.View{
+			PointerEvents: core.PointerEventsNone,
+			Style: core.Style{
+				Position:     core.Absolute,
+				Left:         core.Pt(-8),
+				Top:          core.Pt(10),
+				Width:        core.Pt(3.5),
+				Height:       core.Pt(20),
+				CornerRadius: 2,
+			},
+			StyleFunc: ui.Filled(colors.Accent),
+		})
+	}
+	children = append(children, ui.Icon(icon, 19, fg))
+
 	btn := core.View{
 		Label:   tip,
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
@@ -66,7 +83,7 @@ func railIcon(cx *core.Scope, tip string, icon func() *core.SVG, active bool, pr
 			}
 			return s
 		},
-		Children: []core.Node{ui.Icon(icon, 19, fg)},
+		Children: children,
 		OnPress:  func(core.PressEvent) { press() },
 	}
 	if tip == "" || !cx.Env().Desktop() {
@@ -839,25 +856,25 @@ func (client *app) sidebar() core.Node {
 		filter := client.filterSig.Get()
 		return box(
 			core.Style{AlignItems: core.AlignCenter, Gap: 6},
-			railIcon(client.cx, "推荐刷播", lucide.Play, !isGrid && filter == "", func() {
+			railIcon(client.cx, "推荐刷播  G", lucide.Play, !isGrid && filter == "", func() {
 				if filter != "" {
 					client.filterSig.Set("")
 					client.rebuild()
 				}
 				client.setGridMode(false)
 			}),
-			railIcon(client.cx, "瀑布流", lucide.LayoutGrid, isGrid, func() {
+			railIcon(client.cx, "瀑布流探索  G", lucide.LayoutGrid, isGrid, func() {
 				if filter != "" {
 					client.filterSig.Set("")
 					client.rebuild()
 				}
 				client.setGridMode(true)
 			}),
-			railIcon(client.cx, "收藏", lucide.Heart, filter == "收藏", func() {
+			railIcon(client.cx, "我的收藏", lucide.Heart, filter == "收藏", func() {
 				client.filterSig.Set("收藏")
 				client.rebuild()
 			}),
-			railIcon(client.cx, "历史", lucide.Clock, filter == "历史", func() {
+			railIcon(client.cx, "最近浏览", lucide.Clock, filter == "历史", func() {
 				client.filterSig.Set("历史")
 				client.rebuild()
 			}),
@@ -869,33 +886,36 @@ func (client *app) sidebar() core.Node {
 		StyleFunc: ui.Filled(colors.Line),
 	}
 
-	addSourceMenu := ui.Menu{
-		Label: "添加媒体源",
-		Face: core.View{
-			Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-			Style: core.Style{
-				Width:          core.Pt(40),
-				Height:         core.Pt(40),
-				CornerRadius:   12,
-				BorderCurve:    core.BorderCurveContinuous,
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
+	addSourceMenu := ui.Tooltip{
+		Text: "添加媒体源或插件  ⌘O",
+		Trigger: ui.Menu{
+			Label: "添加媒体源",
+			Face: core.View{
+				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+				Style: core.Style{
+					Width:          core.Pt(40),
+					Height:         core.Pt(40),
+					CornerRadius:   12,
+					BorderCurve:    core.BorderCurveContinuous,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+				},
+				StyleFunc: func() core.Style { return hoverStyle(client.cx) },
+				Children:  []core.Node{ui.Icon(lucide.Plus, 19, colors.Muted)},
 			},
-			StyleFunc: func() core.Style { return hoverStyle(client.cx) },
-			Children:  []core.Node{ui.Icon(lucide.Plus, 19, colors.Muted)},
-		},
-		Children: []core.Node{
-			ui.MenuItem{Text: "打开本地文件夹…", Icon: lucide.FolderOpen, Shortcut: "mod+o", OnSelect: client.pickDirectory},
-			ui.MenuItem{Text: "选择视频和图片…", Icon: lucide.Film, OnSelect: func() { client.pickFiles(false) }},
-			ui.MenuItem{Text: "从系统相册选择照片…", Icon: lucide.Images, OnSelect: client.album},
-			ui.MenuSeparator{},
-			ui.MenuItem{Text: "连接 SMB 服务器…", Icon: lucide.HardDrive, OnSelect: func() { client.show("smb") }},
-			ui.MenuItem{Text: "短剧目录订阅 / JSON…", Icon: lucide.Clapperboard, OnSelect: func() { client.show("drama") }},
-			ui.MenuItem{Text: "MoeJS 媒体插件 (.bar / .mjs)…", Icon: lucide.Sparkles, OnSelect: func() { client.show("plugins") }},
+			Children: []core.Node{
+				ui.MenuItem{Text: "打开本地文件夹…", Icon: lucide.FolderOpen, Shortcut: "mod+o", OnSelect: client.pickDirectory},
+				ui.MenuItem{Text: "选择视频和图片…", Icon: lucide.Film, OnSelect: func() { client.pickFiles(false) }},
+				ui.MenuItem{Text: "从系统相册选择照片…", Icon: lucide.Images, OnSelect: client.album},
+				ui.MenuSeparator{},
+				ui.MenuItem{Text: "连接 SMB 服务器…", Icon: lucide.HardDrive, OnSelect: func() { client.show("smb") }},
+				ui.MenuItem{Text: "短剧目录订阅 / JSON…", Icon: lucide.Clapperboard, OnSelect: func() { client.show("drama") }},
+				ui.MenuItem{Text: "MoeJS 媒体插件 (.bar / .mjs)…", Icon: lucide.Sparkles, OnSelect: func() { client.show("plugins") }},
+			},
 		},
 	}
 
-	sourceBtn := railIcon(client.cx, "媒体源", lucide.FolderOpen, false, func() {
+	sourceBtn := railIcon(client.cx, "切换媒体源 / 文件夹", lucide.FolderOpen, false, func() {
 		if client.store == nil {
 			client.show("sources")
 		} else {
@@ -903,10 +923,22 @@ func (client *app) sidebar() core.Node {
 		}
 	})
 
+	pluginsBtn := core.Dynamic(func(*core.Scope) core.Node {
+		_ = client.pluginRev.Get()
+		count := len(client.plugins.List())
+		tip := "MoeJS 插件管理（支持 .bar / .mjs / index.json）"
+		if count > 0 {
+			tip = fmt.Sprintf("MoeJS 插件（已安装 %d 个）", count)
+		}
+		return railIcon(client.cx, tip, lucide.Sparkles, client.panelSig.Get() == "plugins", func() {
+			client.show("plugins")
+		})
+	})
+
 	footer := box(
 		core.Style{AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Bottom: 12}},
 		railIcon(client.cx, "播放与排序设置  S", lucide.SlidersHorizontal, false, func() { client.show("sort") }),
-		railIcon(client.cx, "快捷键与手势  H", lucide.Keyboard, false, func() { client.show("help") }),
+		railIcon(client.cx, "快捷键与手势指南  H", lucide.Keyboard, false, func() { client.show("help") }),
 	)
 
 	return core.View{
@@ -927,6 +959,7 @@ func (client *app) sidebar() core.Node {
 			navButtons,
 			sep,
 			sourceBtn,
+			pluginsBtn,
 			addSourceMenu,
 			box(fill),
 			footer,
@@ -1086,8 +1119,12 @@ func (client *app) topBar() core.Node {
 									actions = append(actions, pillIcon(client.cx, "设置  S", lucide.SlidersHorizontal, nil, nil, func() { client.show("sort") }))
 								}
 								if !client.gridMode.Get() {
-									actions = append(actions, pillIcon(client.cx, "播放列表  Q", lucide.PanelRight, client.queueVisible, nil, client.toggleQueue))
-									actions = append(actions, pillIcon(client.cx, "全屏  F", lucide.Maximize2, nil, nil, func() { client.command("f") }))
+									qTip := "展开播放列表  Q"
+									if client.queueVisible() {
+										qTip = "收起播放列表  Q"
+									}
+									actions = append(actions, pillIcon(client.cx, qTip, lucide.PanelRight, client.queueVisible, nil, client.toggleQueue))
+									actions = append(actions, pillIcon(client.cx, "沉浸全屏  F", lucide.Maximize2, nil, nil, func() { client.command("f") }))
 								} else {
 									actions = append(actions, pillIcon(client.cx, "排序与分组  S", lucide.ListFilter, nil, nil, func() { client.show("sort") }))
 								}
@@ -1271,14 +1308,23 @@ func (client *app) tiktokActionRail() core.Node {
 					iconSize = 18
 				}
 
+				likeTip := "收藏  L"
+				if liked {
+					likeTip = "取消收藏  L"
+				}
+				fitTip := "完整画面 · 点击充满画布  C"
+				if eng.fitCover.Get() {
+					fitTip = "已充满画布 · 点击恢复完整画面  C"
+				}
+
 				items := []core.Node{
-					actionBtn("收藏  L", btnSize,
+					actionBtn(likeTip, btnSize,
 						func() bool { return liked },
 						func() core.Color { return roseColor(client.cx) },
 						func() core.Node { return glyph(lucide.Heart(), iconSize, white) },
 						client.favorite,
 					),
-					actionBtn("画幅  C", btnSize,
+					actionBtn(fitTip, btnSize,
 						eng.fitCover.Get,
 						func() core.Color { return core.RGBA(0xffffff, .26) },
 						func() core.Node {
@@ -1292,8 +1338,17 @@ func (client *app) tiktokActionRail() core.Node {
 				}
 
 				if isVideo {
+					loopTip := "顺序连播 · 点击切单条循环  R"
+					if eng.loop.Get() {
+						loopTip = "单条循环中 · 点击切顺序连播  R"
+					}
+					muteTip := "静音  M"
+					if eng.muted.Get() || eng.volume.Get() == 0 {
+						muteTip = "已静音 · 点击恢复声音  M"
+					}
+					speedTip := fmt.Sprintf("倍速 %.2g× · 点击切换  V（长按画面临时 2×）", eng.rate.Get())
 					items = append(items,
-						actionBtn("循环  R", btnSize,
+						actionBtn(loopTip, btnSize,
 							eng.loop.Get,
 							func() core.Color { return core.RGBA(0xffffff, .26) },
 							func() core.Node {
@@ -1304,7 +1359,7 @@ func (client *app) tiktokActionRail() core.Node {
 							},
 							func() { client.command("r") },
 						),
-						actionBtn("倍速  V", btnSize,
+						actionBtn(speedTip, btnSize,
 							func() bool { return eng.rate.Get() != 1.0 },
 							func() core.Color { return core.RGBA(0xffffff, .26) },
 							func() core.Node {
@@ -1315,7 +1370,7 @@ func (client *app) tiktokActionRail() core.Node {
 							},
 							func() { client.command("v") },
 						),
-						actionBtn("静音  M", btnSize,
+						actionBtn(muteTip, btnSize,
 							eng.muted.Get,
 							func() core.Color { return roseColor(client.cx) },
 							func() core.Node {
@@ -1329,7 +1384,7 @@ func (client *app) tiktokActionRail() core.Node {
 					)
 				}
 
-				items = append(items, actionBtn("更多", btnSize, nil, nil, func() core.Node {
+				items = append(items, actionBtn("播放、字幕与画质设置  S", btnSize, nil, nil, func() core.Node {
 					return glyph(lucide.Ellipsis(), iconSize, white)
 				}, func() { client.show("sort") }))
 
@@ -1558,11 +1613,12 @@ func (client *app) tiktokBottomBar() core.Node {
 								} else if idx == col {
 									bg = white
 								}
-								segs = append(segs, core.View{
+								segBtn := core.View{
 									TestID: fmt.Sprintf("photo-bar-%d", idx),
+									Label:  fmt.Sprintf("第 %d / %d 项", idx+1, total),
 									Style: core.Style{
-										FlexGrow:       1,
-										Height:         core.Pt(14),
+										Width:          core.Pct(100),
+										Height:         core.Pt(16),
 										JustifyContent: core.JustifyEnd,
 										Padding:        core.Edges{Bottom: 2},
 									},
@@ -1576,9 +1632,18 @@ func (client *app) tiktokBottomBar() core.Node {
 												Height:       core.Pt(3),
 												CornerRadius: 2,
 												Background:   bg,
+												Hover:        &core.Style{Height: core.Pt(4.5), Background: white},
 											},
 										},
 									},
+								}
+								var segNode core.Node = segBtn
+								if !onMobile {
+									segNode = ui.Tooltip{Text: fmt.Sprintf("第 %d / %d 项 · 点击直达", idx+1, total), Trigger: segBtn}
+								}
+								segs = append(segs, core.View{
+									Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)},
+									Children: []core.Node{segNode},
 								})
 							}
 							groupBars = core.View{
@@ -1606,6 +1671,7 @@ func (client *app) tiktokBottomBar() core.Node {
 						media := buf.video
 						var trackWidth core.Points
 						scrubbing := core.NewSignal(client.cx, false)
+						hovering := core.NewSignal(client.cx, false)
 						var lastSeek time.Time
 
 						seekAt := func(x core.Points, exact bool) {
@@ -1626,7 +1692,7 @@ func (client *app) tiktokBottomBar() core.Node {
 						}
 
 						timeToast := core.Show{
-							When: scrubbing.Get,
+							When: func() bool { return scrubbing.Get() || hovering.Get() },
 							Then: func(*core.Scope) core.Node {
 								return core.View{
 									PointerEvents: core.PointerEventsNone,
@@ -1657,13 +1723,16 @@ func (client *app) tiktokBottomBar() core.Node {
 
 						scrubber := core.View{
 							TestID:        "video-scrubber",
+							Label:         "播放进度条",
 							PanActivation: core.PanActivation{ActiveOffsetX: 1},
 							Style: core.Style{
-								Height:         core.Pt(16),
+								Height:         core.Pt(18),
 								JustifyContent: core.JustifyEnd,
 								Padding:        core.Edges{Bottom: 2},
 							},
-							OnLayout: func(b core.Bounds) { trackWidth = b.Size.Width },
+							OnMouseEnter: func(core.MouseEvent) { hovering.Set(true) },
+							OnMouseLeave: func(core.MouseEvent) { hovering.Set(false) },
+							OnLayout:     func(b core.Bounds) { trackWidth = b.Size.Width },
 							OnPress: func(ev core.PressEvent) {
 								client.wakeHUD()
 								seekAt(ev.Position.X, true)
@@ -1685,7 +1754,7 @@ func (client *app) tiktokBottomBar() core.Node {
 								core.View{
 									StyleFunc: func() core.Style {
 										h := core.Points(3)
-										if scrubbing.Get() {
+										if scrubbing.Get() || hovering.Get() {
 											h = 5.5
 										}
 										return core.Style{
@@ -1964,9 +2033,9 @@ func (client *app) emptyState() core.Node {
 		filter := client.filterSig.Get()
 		query := strings.TrimSpace(client.searchSig.Get())
 		heading := "AcayFlower"
-		sub := "拖入本地文件夹、视频或剧集目录，即刻开始刷播"
+		sub := "拖入文件夹、媒体文件，或 .bar / .mjs / index.json 插件即刻开始刷播"
 		if mobile.IsAvailable(client.cx) {
-			sub = "从本地文件、系统相册、SMB 或剧集订阅导入媒体"
+			sub = "从本地文件、系统相册、SMB 或 MoeJS 插件导入媒体"
 		}
 		if client.store != nil && query != "" {
 			heading = "未找到匹配项"
@@ -1994,12 +2063,12 @@ func (client *app) emptyState() core.Node {
 		} else if mobile.IsAvailable(client.cx) {
 			actions = append(actions,
 				ui.Button{Text: "打开媒体源", Icon: lucide.FolderOpen, Variant: ui.ButtonPrimary, OnPress: func() { client.show("sources") }},
-				ui.Button{Text: "系统相册", Icon: lucide.Images, Variant: ui.ButtonSecondary, OnPress: client.album},
+				ui.Button{Text: "MoeJS 插件", Icon: lucide.Sparkles, Variant: ui.ButtonSecondary, OnPress: func() { client.show("plugins") }},
 			)
 		} else {
 			actions = append(actions,
-				ui.Button{Text: "打开本地文件夹", Icon: lucide.FolderOpen, Variant: ui.ButtonPrimary, OnPress: client.pickDirectory},
-				ui.Button{Text: "更多来源", Icon: lucide.Plus, Variant: ui.ButtonSecondary, OnPress: func() { client.show("sources") }},
+				ui.Button{Text: "打开文件夹", Icon: lucide.FolderOpen, Variant: ui.ButtonPrimary, OnPress: client.pickDirectory},
+				ui.Button{Text: "MoeJS 插件", Icon: lucide.Sparkles, Variant: ui.ButtonSecondary, OnPress: func() { client.show("plugins") }},
 			)
 		}
 

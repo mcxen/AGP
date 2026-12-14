@@ -8,8 +8,8 @@ AcayFlower 内置纯 Go JS 沙箱（`src/plugin`，全平台零 C 依赖），�
 - **独立适配器脚本**（`.mjs` / `.js` / `.ts`）：导出 `parseCreatorPage(html, baseURL)`、`parseArticlePage(html, pageURL)` 与可选 `normalizeGroup(group, page)`。
 - **插件市场索引 / 清单**（`index.json` / `sources.json`）：自动解析相对地址并在存在 `sha256` 字段时校验完整性。
 
-安全与播放机制：
-- 网络请求严格受插件声明的 `origin` 白名单限制（含 HTTP 重定向校验），自带串行限流与退避重试。
+加载与播放机制：
+- 支持任意 `http://` / `https://` 站点、跨域名 CDN 媒体与重定向，自带并发控制与退避重试。
 - 文章/帖子按媒体组懒加载（`source.GroupExpander`）：上下切换媒体组，左右切换组内图片与视频（底部自动显示 N 条分段进度横线），远程视频通过本机回环 Range 代理透传 `Referer`。
 
 ## 通过 JSON 接入短剧

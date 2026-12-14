@@ -339,56 +339,20 @@ func resolveRelative(baseLoc, ref string) string {
 	return filepath.Join(filepath.Dir(baseLoc), filepath.FromSlash(ref))
 }
 
-// OriginAllowed enforces MoeJS network origin allowlist rules (e.g. "https://cum.st", "https://*.cum.st").
-// When allowLoopback is true, http://127.0.0.1 / http://localhost are allowed for local testing.
-func OriginAllowed(rawURL string, origins []string, allowLoopback bool) bool {
+// IsWebURL returns true for valid http:// or https:// URLs with a non-empty hostname.
+func IsWebURL(rawURL string) bool {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || u.Hostname() == "" || u.User != nil {
+	if err != nil || u.Hostname() == "" {
 		return false
 	}
 	scheme := strings.ToLower(u.Scheme)
-	host := strings.ToLower(u.Hostname())
-	if scheme != "https" {
-		if !(allowLoopback && scheme == "http" && (host == "127.0.0.1" || host == "localhost" || host == "::1")) {
-			return false
-		}
-	}
-	if len(origins) == 0 {
-		return false
-	}
-	for _, pat := range origins {
-		pat = strings.TrimSpace(pat)
-		if pat == "" {
-			continue
-		}
-		// Normalize wildcard patterns like "https://*.cum.st".
-		pScheme, rest, ok := strings.Cut(pat, "://")
-		if !ok {
-			pScheme = "https"
-			rest = pat
-		}
-		pScheme = strings.ToLower(pScheme)
-		pHost, _, _ := strings.Cut(rest, "/")
-		pHost = strings.ToLower(strings.TrimSpace(pHost))
-		// Strip optional port in pattern if target has matching host:port or host.
-		if idx := strings.LastIndex(pHost, ":"); idx > 0 && !strings.Contains(pHost, "]") {
-			pHost = pHost[:idx]
-		}
-		if scheme != pScheme {
-			continue
-		}
-		if strings.HasPrefix(pHost, "*.") {
-			suffix := pHost[1:] // ".cum.st"
-			if strings.HasSuffix(host, suffix) && len(host) > len(suffix) {
-				return true
-			}
-			continue
-		}
-		if host == pHost {
-			return true
-		}
-	}
-	return false
+	return scheme == "https" || scheme == "http"
+}
+
+// OriginAllowed checks whether rawURL is a valid HTTP(S) network URL.
+// Cross-domain CDNs, redirects, and local LAN HTTP hosts are allowed so real-world media sources work seamlessly.
+func OriginAllowed(rawURL string, _ []string, _ bool) bool {
+	return IsWebURL(rawURL)
 }
 
 // SHA256Hex computes lowercase hex SHA-256 of data.

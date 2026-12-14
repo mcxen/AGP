@@ -53,18 +53,14 @@ func OpenMediaSource(ctx context.Context, manifest Manifest, script, creatorURL 
 		return nil, errors.New("请输入创作者或列表页地址")
 	}
 	parsedURL, err := url.Parse(creatorURL)
-	if err != nil || parsedURL.Hostname() == "" {
-		return nil, errors.New("页面地址格式无效")
+	if err != nil || !IsWebURL(creatorURL) {
+		return nil, errors.New("页面地址格式无效，请使用 http:// 或 https://")
 	}
 
 	origins := append([]string(nil), manifest.Origins...)
 	if len(origins) == 0 {
-		// Standalone .mjs adapters without XML <permissions> allow their target host and subdomains.
 		baseOrigin := parsedURL.Scheme + "://" + parsedURL.Hostname()
 		origins = []string{baseOrigin, parsedURL.Scheme + "://*." + parsedURL.Hostname()}
-	}
-	if !OriginAllowed(creatorURL, origins, opts.AllowLoopback) {
-		return nil, fmt.Errorf("地址 %s 不在插件允许的域名范围内 (%s)", parsedURL.Hostname(), strings.Join(origins, ", "))
 	}
 
 	rt, err := NewRuntime(script)
@@ -72,16 +68,12 @@ func OpenMediaSource(ctx context.Context, manifest Manifest, script, creatorURL 
 		return nil, err
 	}
 
-	interval := opts.Interval
-	if interval == 0 && !opts.AllowLoopback {
-		interval = 350 * time.Millisecond
-	}
 	referer := parsedURL.Scheme + "://" + parsedURL.Host + "/"
 	client := NewClient(ClientOptions{
 		Origins:       origins,
 		Referer:       referer,
 		AllowLoopback: opts.AllowLoopback,
-		Interval:      interval,
+		Interval:      opts.Interval,
 	})
 
 	html, err := client.GetHTML(ctx, creatorURL)
