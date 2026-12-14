@@ -1,0 +1,182 @@
+package source
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+type Kind string
+
+const (
+	Folder Kind = "folder"
+	Image  Kind = "image"
+	Video  Kind = "video"
+)
+
+type Item struct {
+	ID, Name, URI   string
+	Kind            Kind
+	Size            int64
+	Modified, Taken time.Time
+	Read            func(context.Context) ([]byte, error)
+}
+
+type Source interface {
+	Key() string
+	Title() string
+	List(context.Context, string) ([]Item, error)
+	Close() error
+}
+
+type Collection struct {
+	ID, Name string
+	Entries  map[string][]Item
+}
+
+func (store *Collection) Key() string   { return store.ID }
+func (store *Collection) Title() string { return store.Name }
+func (store *Collection) Close() error  { return nil }
+func (store *Collection) List(ctx context.Context, dir string) ([]Item, error) {
+	items, ok := store.Entries[dir]
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	return items, ctx.Err()
+}
+
+func Type(name string) Kind {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff":
+		return Image
+	case ".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".ts", ".m2ts", ".flv", ".mpg", ".mpeg", ".m3u8", ".wmv":
+		return Video
+	}
+	return ""
+}
+
+type Directory struct {
+	ID, Name string
+	FS       fs.FS
+	Location func(string) (string, error)
+	Release  func() error
+}
+
+func Local(root string) (*Directory, error) {
+	full, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("请选择文件夹")
+	}
+	return &Directory{ID: "local:" + full, Name: filepath.Base(full), FS: os.DirFS(full),
+		Location: func(name string) (string, error) { return filepath.Join(full, filepath.FromSlash(name)), nil }}, nil
+}
+func (store *Directory) Key() string   { return store.ID }
+func (store *Directory) Title() string { return store.Name }
+func (store *Directory) Close() error {
+	if store.Release != nil {
+		return store.Release()
+	}
+	return nil
+}
+func (store *Directory) List(ctx context.Context, dir string) ([]Item, error) {
+	if !fs.ValidPath(dir) || strings.Contains(dir, `\`) {
+		return nil, fs.ErrInvalid
+	}
+	entries, err := fs.ReadDir(store.FS, dir)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]Item, 0, len(entries))
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") || strings.ContainsAny(name, `/\`) || entry.Type()&fs.ModeSymlink != 0 {
+			continue
+		}
+		id := path.Join(dir, name)
+		if entry.IsDir() {
+			items = append(items, Item{ID: id, Name: name, Kind: Folder})
+			continue
+		}
+		kind := Type(name)
+		if kind == "" {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		item := Item{ID: id, Name: name, Kind: kind, Size: info.Size(), Modified: info.ModTime()}
+		if kind == Image {
+			item.Read = func(ctx context.Context) ([]byte, error) {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				file, err := store.FS.Open(id)
+				if err != nil {
+					return nil, err
+				}
+				defer file.Close()
+				return ReadLimit(file, 80<<20)
+			}
+			if strings.HasPrefix(store.ID, "local:") {
+				item.URI, _ = store.Location(id)
+			}
+		} else {
+			item.URI, err = store.Location(id)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func Scan(ctx context.Context, store Source, dir string, recursive bool) (folders, media []Item, err error) {
+	pending := []string{dir}
+	visited := map[string]bool{}
+	for len(pending) > 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		current := pending[0]
+		pending = pending[1:]
+		if visited[current] {
+			continue
+		}
+		visited[current] = true
+		items, err := store.List(ctx, current)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, item := range items {
+			if item.Kind == Folder {
+				if current == dir {
+					folders = append(folders, item)
+				}
+				if recursive {
+					pending = append(pending, item.ID)
+				}
+			} else if item.Kind == Image || item.Kind == Video {
+				media = append(media, item)
+			}
+		}
+	}
+	return folders, media, nil
+}

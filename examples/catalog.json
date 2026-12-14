@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "AcayFlower 示例片库",
+  "series": [
+    {
+      "title": "开放视频样片",
+      "episodes": [
+        {"title": "Flower", "url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"},
+        {"title": "Sintel 预告片", "url": "https://media.w3.org/2010/05/sintel/trailer.mp4"},
+        {"title": "Big Buck Bunny 预告片", "url": "https://media.w3.org/2010/05/bunny/trailer.mp4"}
+      ]
+    }
+  ]
+}

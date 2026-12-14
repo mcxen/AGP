@@ -1,0 +1,12 @@
+name: AcayFlower
+id: com.mcxen.acayflower
+version: 0.1.0
+dev:
+  target: native
+build:
+  output: dist
+  targets: [macos_arm64, macos_x64, windows_x64, linux_x64, ios, ios_simulator, android]
+apple:
+  info:
+    NSLocalNetworkUsageDescription: 连接你选择的局域网媒体服务器
+    NSPhotoLibraryUsageDescription: 浏览你授权的照片和视频

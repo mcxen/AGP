@@ -1,0 +1,16 @@
+dist/
+.nsgo/
+.DS_Store
+AcayFlower
+acayflower
+AGP
+design/media/
+design/screens/
+design/*.pen
+design/*.html
+design/*.pdf
+library.json
+*.key
+*.keystore
+.env*
+*.log
