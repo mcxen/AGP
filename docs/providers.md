@@ -33,7 +33,7 @@ package studio
 
 import (
     "context"
-    "github.com/mcxen/AGP/source"
+    "github.com/mcxen/AGP/src/source"
 )
 
 func init() {
@@ -47,7 +47,7 @@ func init() {
 }
 ```
 
-自定义平台可把自己的接口返回值转换成 `source.Collection`，或实现 [source.Source](../source/source.go)。
+自定义平台可把自己的接口返回值转换成 `source.Collection`，或实现 [source.Source](../src/source/source.go)。
 
 | 方法 | 约定 |
 | --- | --- |
