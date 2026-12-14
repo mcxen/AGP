@@ -1,11 +1,18 @@
 package app
 
 import (
+	"bytes"
 	"container/list"
+	"context"
 	"image"
+	"image/draw"
+	"math"
+	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	xdraw "golang.org/x/image/draw"
 )
 
 // cachedImage holds a decoded, orientation-corrected image and its 16x16 ambient map.
@@ -113,7 +120,9 @@ type thumbPool struct {
 }
 
 type thumbJob struct {
+	key  string
 	path string
+	read func(context.Context) ([]byte, error)
 	gen  uint64
 }
 
@@ -154,17 +163,26 @@ func (p *thumbPool) Reset() {
 // Get returns a reactive ImageSource signal for a video path, queueing extraction if needed.
 // Must be called on the UI goroutine.
 func (p *thumbPool) Get(path string) *core.Signal[core.ImageSource] {
+	return p.getWithJob(path, thumbJob{key: path, path: path})
+}
+
+// GetRemote returns a reactive ImageSource signal for a plugin/remote image item using its Read callback.
+func (p *thumbPool) GetRemote(key string, read func(context.Context) ([]byte, error)) *core.Signal[core.ImageSource] {
+	return p.getWithJob(key, thumbJob{key: key, read: read})
+}
+
+func (p *thumbPool) getWithJob(key string, job thumbJob) *core.Signal[core.ImageSource] {
 	p.mu.Lock()
-	if elem, ok := p.entries[path]; ok {
+	if elem, ok := p.entries[key]; ok {
 		p.order.MoveToFront(elem)
 		sig := elem.Value.(*thumbEntry).signal
 		p.mu.Unlock()
 		return sig
 	}
 	sig := core.NewSignalFunc(p.cx, core.ImageSource{}, nil)
-	entry := &thumbEntry{key: path, signal: sig}
+	entry := &thumbEntry{key: key, signal: sig}
 	elem := p.order.PushFront(entry)
-	p.entries[path] = elem
+	p.entries[key] = elem
 	for p.order.Len() > p.maxCount {
 		tail := p.order.Back()
 		if tail == nil {
@@ -173,16 +191,17 @@ func (p *thumbPool) Get(path string) *core.Signal[core.ImageSource] {
 		removed := p.order.Remove(tail).(*thumbEntry)
 		delete(p.entries, removed.key)
 	}
-	if !p.queued[path] {
-		p.queued[path] = true
+	if !p.queued[key] {
+		p.queued[key] = true
 		// Cap pending LIFO queue so fast scrolling drops stale off-screen requests.
 		if len(p.queue) >= 64 {
 			dropped := p.queue[0]
 			copy(p.queue, p.queue[1:])
 			p.queue = p.queue[:len(p.queue)-1]
-			delete(p.queued, dropped.path)
+			delete(p.queued, dropped.key)
 		}
-		p.queue = append(p.queue, thumbJob{path: path, gen: p.gen})
+		job.gen = p.gen
+		p.queue = append(p.queue, job)
 		p.cond.Signal()
 	}
 	p.mu.Unlock()
@@ -223,14 +242,19 @@ func (p *thumbPool) worker() {
 		last := len(p.queue) - 1
 		job := p.queue[last]
 		p.queue = p.queue[:last]
-		delete(p.queued, job.path)
+		delete(p.queued, job.key)
 		curGen := p.gen
 		p.mu.Unlock()
 
 		if job.gen != curGen {
 			continue
 		}
-		pixels := poster(job.path)
+		var pixels *image.RGBA
+		if job.read != nil {
+			pixels = decodeRemoteThumb(job.read)
+		} else if filepath.IsAbs(job.path) {
+			pixels = poster(job.path)
+		}
 		if pixels == nil {
 			continue
 		}
@@ -238,7 +262,7 @@ func (p *thumbPool) worker() {
 			if p.onAspect != nil {
 				b := pixels.Bounds()
 				if b.Dx() > 0 && b.Dy() > 0 {
-					p.onAspect(job.path, b.Dx(), b.Dy())
+					p.onAspect(job.key, b.Dx(), b.Dy())
 				}
 			}
 			p.mu.Lock()
@@ -246,7 +270,7 @@ func (p *thumbPool) worker() {
 				p.mu.Unlock()
 				return
 			}
-			elem, ok := p.entries[job.path]
+			elem, ok := p.entries[job.key]
 			if !ok {
 				p.mu.Unlock()
 				return
@@ -258,4 +282,33 @@ func (p *thumbPool) worker() {
 			sig.Set(core.ImageSource{Pixels: pixels})
 		})
 	}
+}
+
+func decodeRemoteThumb(read func(context.Context) ([]byte, error)) *image.RGBA {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	data, err := read(ctx)
+	if err != nil || len(data) == 0 {
+		return nil
+	}
+	decoded, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil
+	}
+	b := decoded.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return nil
+	}
+	const maxThumb = 420
+	scale := min(1.0, float64(maxThumb)/float64(max(w, h)))
+	dstW := max(1, int(math.Round(float64(w)*scale)))
+	dstH := max(1, int(math.Round(float64(h)*scale)))
+	out := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	if scale == 1 {
+		draw.Draw(out, out.Bounds(), decoded, b.Min, draw.Src)
+	} else {
+		xdraw.ApproxBiLinear.Scale(out, out.Bounds(), decoded, b, draw.Src, nil)
+	}
+	return out
 }

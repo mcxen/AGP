@@ -25,12 +25,13 @@ import (
 
 // marketState holds live plugin marketplace browsing, custom source inputs, and publish/upload form state.
 type marketState struct {
-	loaded  bool
-	loading bool
-	err     string
-	repo    string
-	items   []plugin.MarketWidget
-	search  string
+	loaded     bool
+	loading    bool
+	err        string
+	repo       string
+	items      []plugin.MarketWidget
+	search     string
+	typeFilter string
 
 	// Custom market source form
 	newName string
@@ -39,7 +40,7 @@ type marketState struct {
 	// Upload / publish form
 	pubMarketID string
 	pubID       string
-	pubKind     string // "bar" or "js"
+	pubKind     string // "afplugin", "bar", or "js"
 	pubName     string
 	pubVersion  string
 	pubAuthor   string
@@ -49,7 +50,7 @@ type marketState struct {
 	pubLastURL  string
 }
 
-// mcpRunner manages the embedded live HTTP MCP server (/mcp), modeled after ScriptBoard's mcpRunner.
+// mcpRunner manages the embedded live HTTP MCP server (/mcp).
 type mcpRunner struct {
 	mu   sync.Mutex
 	srv  *http.Server
@@ -234,9 +235,12 @@ func (client *app) installMarketWidget(w plugin.MarketWidget) {
 		}
 		fname := detail.Manifest.File
 		if fname == "" {
-			if detail.Manifest.Kind == "bar" {
+			switch detail.Manifest.Kind {
+			case "afplugin":
+				fname = detail.Manifest.ID + ".afplugin"
+			case "bar":
 				fname = detail.Manifest.ID + ".bar"
-			} else {
+			default:
 				fname = detail.Manifest.ID + ".mjs"
 			}
 		}
@@ -267,14 +271,15 @@ func (client *app) preparePublishPlugin(pluginID string) {
 	}
 	client.market.pubAuthor = m.Author
 	client.market.pubDesc = m.Description
-	if m.Format == "bar" {
+	if m.IsAFP1() {
+		client.market.pubKind = "afplugin"
+	} else if m.Format == "bar" {
 		client.market.pubKind = "bar"
 	} else {
 		client.market.pubKind = "js"
 	}
 	client.market.pubSource = src
 	if client.market.pubMarketID == "" {
-		// Prefer first publish-capable market source (e.g. ScriptBoard open market or custom gateway).
 		for _, s := range client.marketSources() {
 			if plugin.NewMarketClient(s.URL).CanPublish() {
 				client.market.pubMarketID = s.ID
@@ -491,7 +496,7 @@ func mcpStdioConfig() string {
 
 func mcpAIPrompt(m mcpSettings) string {
 	var b strings.Builder
-	b.WriteString("你可以通过 AcayFlower 的 MCP 服务器帮我开发、管理、测试和上传 MoeJS 媒体插件及自定义插件源。\n\n")
+	b.WriteString("你可以通过 AcayFlower 的 MCP 服务器帮我开发、管理、测试和发布通用媒体插件（afp1 / .afplugin 及兼容的 idj-plugins / MoeJS）与自定义插件源。\n\n")
 	fmt.Fprintf(&b, "服务器地址：%s\n", mcpConnectURL(m))
 	b.WriteString("传输方式：HTTP POST JSON-RPC 2.0\n")
 	if m.Key != "" {
@@ -501,12 +506,11 @@ func mcpAIPrompt(m mcpSettings) string {
 	for _, t := range mcpsvc.Tools() {
 		fmt.Fprintf(&b, "- %s：%s\n", t.Name, t.Description)
 	}
-	b.WriteString("\n开发插件请先调用 plugin_guide 了解 MoeJS 契约，写完后用 plugin_check 验证、plugin_save 写入本地、plugin_open 实播，需要分享时调用 market_publish 上传到市场。\n")
+	b.WriteString("\n开发插件请先调用 plugin_guide 了解 afp1 通用媒体协议，写完后用 plugin_check 验证、plugin_save 写入本地、plugin_open 实播。\n")
 	return b.String()
 }
 
-// pluginsDialogBody renders the unified 4-tab Plugin Hub (Installed / Market / Upload / MCP),
-// modeled cleanly after ScriptBoard's community marketplace and MCP settings panel.
+// pluginsDialogBody renders the unified 4-tab Plugin Hub (Installed / Market / Upload / MCP).
 func (client *app) pluginsDialogBody() core.Node {
 	tabs := appSegmented(client.cx, "插件功能切换", []ui.Option[int]{
 		{Value: 0, Label: "已安装"},
@@ -552,7 +556,7 @@ func (client *app) pluginInstalledTab() core.Node {
 	installBox := box(
 		core.Style{Gap: 8},
 		ui.Input{
-			Placeholder:  "粘贴 .bar / .mjs / .ts / index.json 的网址或本地路径",
+			Placeholder:  "粘贴 .afplugin / .idjplugin / index.json / subscription.json / .mjs 的网址或本地路径",
 			DefaultValue: client.pluginInstallInput,
 			OnChange:     func(v string) { client.pluginInstallInput = v },
 			Style:        core.Style{Height: core.Pt(36)},
@@ -613,12 +617,7 @@ func (client *app) pluginInstalledTab() core.Node {
 		var cards []core.Node
 		for _, item := range installed {
 			p := item
-			inputSpec := p.DefaultInput()
-			initial := client.pluginCreatorInputs[p.ID]
-			if initial == "" {
-				initial = inputSpec.Default
-				client.pluginCreatorInputs[p.ID] = initial
-			}
+			params := client.paramsForPlugin(p.ID)
 
 			var cardRows []core.Node
 			cardRows = append(cardRows, box(
@@ -626,6 +625,9 @@ func (client *app) pluginInstalledTab() core.Node {
 				ui.Icon(lucide.Sparkles, 15, colors.Accent),
 				title(client.cx, p.Name, 14, colors.Text),
 				box(fill),
+				pillIcon(client.cx, "置顶到首页", lucide.Heart, nil, colors.Accent, func() {
+					client.pinHomePlugin(p.ID, client.paramsForPlugin(p.ID))
+				}),
 				pillIcon(client.cx, "上传到插件市场", lucide.Plus, nil, colors.Accent, func() { client.preparePublishPlugin(p.ID) }),
 				pillIcon(client.cx, "卸载插件", lucide.X, nil, colors.Muted, func() { client.removePlugin(p.ID) }),
 			))
@@ -637,26 +639,34 @@ func (client *app) pluginInstalledTab() core.Node {
 					StyleFunc: ui.Colored(colors.Muted),
 				})
 			}
+			// Render customizable parameters defined by the plugin (or fallback search/URL input).
+			specs := p.Inputs
+			if len(specs) == 0 {
+				specs = []plugin.InputSpec{p.DefaultInput()}
+			}
+			for _, sp := range specs {
+				field := sp
+				cardRows = append(cardRows, ui.Input{
+					Placeholder:  field.Label,
+					DefaultValue: params[field.Name],
+					OnChange:     func(v string) { client.setPluginParamDraft(p.ID, field.Name, v) },
+					Style:        core.Style{Height: core.Pt(34)},
+				})
+			}
 			cardRows = append(cardRows,
-				ui.Input{
-					Placeholder:  inputSpec.Label,
-					DefaultValue: initial,
-					OnChange:     func(v string) { client.pluginCreatorInputs[p.ID] = v },
-					Style:        core.Style{Height: core.Pt(36)},
-				},
 				box(
 					core.Style{Direction: core.Row, Gap: 8},
 					ui.Button{
-						Text:    "打开刷播",
+						Text:    "打开浏览",
 						Icon:    lucide.Play,
 						Variant: ui.ButtonPrimary,
 						Flex:    1,
-						OnPress: func() { client.openPlugin(p.ID, client.pluginCreatorInputs[p.ID]) },
+						OnPress: func() { client.openPluginWithParams(p.ID, client.paramsForPlugin(p.ID)) },
 					},
 					ui.Button{
-						Text:    "上传分享",
+						Text:    "置顶首页",
 						Variant: ui.ButtonSecondary,
-						OnPress: func() { client.preparePublishPlugin(p.ID) },
+						OnPress: func() { client.pinHomePlugin(p.ID, client.paramsForPlugin(p.ID)) },
 					},
 				),
 			)
@@ -783,8 +793,18 @@ func (client *app) pluginMarketTab() core.Node {
 			Style: core.Style{Height: core.Pt(36)},
 		}
 
+		typeTabs := appSegmented(client.cx, "插件分类筛选", []ui.Option[string]{
+			{Value: "", Label: "全部"},
+			{Value: "video", Label: "视频"},
+			{Value: "shortdrama", Label: "短剧"},
+			{Value: "comic", Label: "漫画"},
+		}, func() string { return client.market.typeFilter }, func(v string) {
+			client.market.typeFilter = v
+			client.bumpMarket()
+		}, true, true)
+
 		var bodyNodes []core.Node
-		bodyNodes = append(bodyNodes, sourceRow, customAddCard, searchBar)
+		bodyNodes = append(bodyNodes, sourceRow, customAddCard, typeTabs, searchBar)
 
 		switch {
 		case client.market.loading:
@@ -809,11 +829,21 @@ func (client *app) pluginMarketTab() core.Node {
 				installedSet[p.ID] = true
 			}
 			q := strings.ToLower(strings.TrimSpace(client.market.search))
+			tf := strings.ToLower(strings.TrimSpace(client.market.typeFilter))
 			shown := 0
 			for _, w := range client.market.items {
 				item := w
+				if tf != "" {
+					wt := strings.ToLower(item.Type)
+					if wt == "" {
+						wt = strings.ToLower(item.Category)
+					}
+					if wt != tf {
+						continue
+					}
+				}
 				if q != "" {
-					hay := strings.ToLower(item.ID + " " + item.Name + " " + item.Author + " " + item.Description + " " + item.Category)
+					hay := strings.ToLower(item.ID + " " + item.Name + " " + item.Author + " " + item.Description + " " + item.Type)
 					if !strings.Contains(hay, q) {
 						continue
 					}
@@ -825,7 +855,22 @@ func (client *app) pluginMarketTab() core.Node {
 					btnLabel = "更新"
 					btnVar = ui.ButtonSecondary
 				}
-				meta := strings.TrimSpace(strings.Join([]string{item.Kind, item.Version, item.Author}, " · "))
+				var metaParts []string
+				if item.Type != "" {
+					metaParts = append(metaParts, item.Type)
+				} else if item.Kind != "" {
+					metaParts = append(metaParts, item.Kind)
+				}
+				if item.Adult {
+					metaParts = append(metaParts, "18+")
+				}
+				if item.Version != "" {
+					metaParts = append(metaParts, "v"+item.Version)
+				}
+				if item.Author != "" {
+					metaParts = append(metaParts, item.Author)
+				}
+				meta := strings.Join(metaParts, " · ")
 				bodyNodes = append(bodyNodes, core.View{
 					TestID: "market-item-" + item.ID,
 					Style: core.Style{
@@ -912,11 +957,11 @@ func (client *app) pluginUploadTab() core.Node {
 		canPub := plugin.NewMarketClient(target.URL).CanPublish()
 		kindVal := client.market.pubKind
 		if kindVal == "" {
-			kindVal = "bar"
+			kindVal = "afplugin"
 		}
 
 		nodes := []core.Node{
-			ui.Text("参考 ScriptBoard 开放市场协议（POST /api/market/publish），免登录直接发布或上传到自建插件市场网关。", 12, ui.Regular, colors.Muted),
+			ui.Text("基于 AcayFlower 通用媒体插件协议 (afp1)：POST /api/plugins/publish，支持发布到自建开放插件网关。", 12, ui.Regular, colors.Muted),
 			box(
 				core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				ui.Text("目标市场", 12.5, ui.Medium, colors.Text),
@@ -967,8 +1012,9 @@ func (client *app) pluginUploadTab() core.Node {
 				},
 			),
 			appSegmented(client.cx, "插件格式", []ui.Option[string]{
-				{Value: "bar", Label: "MoeJS .bar 插件"},
-				{Value: "js", Label: "JS / MJS / TS 脚本"},
+				{Value: "afplugin", Label: "afp1 .afplugin"},
+				{Value: "js", Label: "JS / MJS 脚本"},
+				{Value: "bar", Label: "旧版 .bar"},
 			}, func() string { return kindVal }, func(v string) {
 				client.market.pubKind = v
 				client.bumpMarket()
@@ -980,7 +1026,7 @@ func (client *app) pluginUploadTab() core.Node {
 				Style:        core.Style{Height: core.Pt(36)},
 			},
 			ui.Input{
-				Placeholder:  "粘贴 .bar XML 或 .mjs 源码（或上方选择已安装插件自动填充）",
+				Placeholder:  "粘贴 .afplugin JSON 或 JS 源码（或上方选择已安装插件自动填充）",
 				DefaultValue: client.market.pubSource,
 				OnChange:     func(v string) { client.market.pubSource = v },
 				Style:        core.Style{Height: core.Pt(96)},

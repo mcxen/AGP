@@ -1,7 +1,7 @@
 // Package mcpsvc implements AcayFlower's built-in Model Context Protocol (MCP) server.
-// Modeled after ScriptBoard's mcpsvc, it speaks JSON-RPC 2.0 over both stdio (--mcp-stdio)
-// and HTTP (/mcp) so AI assistants and external tools can manage plugins, custom market sources,
-// uploads, and live playback.
+// It speaks JSON-RPC 2.0 over both stdio (--mcp-stdio) and HTTP (/mcp) so AI assistants
+// and external tools can manage universal afp1 media plugins, custom market sources,
+// idj-plugins conversions, uploads, and live playback.
 package mcpsvc
 
 import (
@@ -84,7 +84,7 @@ func (s Server) resolveMarketURL(sourceOrURL string) string {
 		if len(list) > 0 {
 			return list[0].URL
 		}
-		return plugin.DefaultMoeJSMarketURL
+		return plugin.DefaultAFPMarketURL
 	}
 	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") {
 		return raw
@@ -232,43 +232,50 @@ func Tools() []Tool {
 	return []Tool{
 		{
 			Name:        "plugin_guide",
-			Description: "Read this first. Reference for authoring AcayFlower / MoeJS media plugins (.bar, .mjs, .js, .ts) and marketplace publishing.",
+			Description: "Read this first. Reference for authoring AcayFlower universal media plugins (afp1 .afplugin), converting idj-plugins, and marketplace publishing.",
 			InputSchema: obj(map[string]any{}),
 		},
 		{
 			Name:        "plugin_list",
-			Description: "List all installed MoeJS media plugins in AcayFlower.",
+			Description: "List all installed media plugins (afp1 and legacy moejs) in AcayFlower.",
 			InputSchema: obj(map[string]any{}),
 		},
 		{
 			Name:        "plugin_get",
-			Description: "Read one installed plugin's manifest and full source code.",
+			Description: "Read one installed plugin's manifest and full source/package payload.",
 			InputSchema: obj(map[string]any{"id": str("installed plugin id")}, "id"),
 		},
 		{
 			Name:        "plugin_check",
-			Description: "Validate and compile a .bar / .mjs / .ts plugin without saving; optionally test-run parseCreatorPage or parseArticlePage on sample HTML.",
+			Description: "Validate and compile an afp1 (.afplugin / .idjplugin / JS) or legacy MoeJS plugin without saving.",
 			InputSchema: obj(map[string]any{
-				"filename":     str("optional filename such as demo.bar or demo.mjs"),
-				"source":       str("plugin source code"),
-				"creator_html": str("optional sample creator HTML to test parseCreatorPage"),
-				"article_html": str("optional sample article HTML to test parseArticlePage"),
+				"filename":     str("optional filename such as demo.afplugin, demo.idjplugin, or demo.mjs"),
+				"source":       str("plugin JSON package or JS source code"),
+				"creator_html": str("optional sample HTML for legacy MoeJS parseCreatorPage test"),
+				"article_html": str("optional sample HTML for legacy MoeJS parseArticlePage test"),
 				"base_url":     str("optional base URL for sample HTML tests"),
 			}, "source"),
 		},
 		{
 			Name:        "plugin_save",
-			Description: "Create or update a local MoeJS media plugin from raw .bar / .mjs / .ts source code.",
+			Description: "Create or update a local media plugin from raw .afplugin / .idjplugin / .mjs / .js / .ts source.",
 			InputSchema: obj(map[string]any{
-				"filename": str("filename with extension (.bar, .mjs, .js, or .ts)"),
-				"source":   str("full plugin source code"),
+				"filename": str("filename with extension (.afplugin, .idjplugin, .mjs, .js, or .ts)"),
+				"source":   str("full plugin package JSON or JS source code"),
 				"author":   str("optional author name"),
 			}, "source"),
 		},
 		{
 			Name:        "plugin_install",
-			Description: "Install a plugin (.bar / .mjs / .ts) or index (index.json / sources.json) from a URL or local file path.",
+			Description: "Install a plugin (.afplugin / .idjplugin / .mjs / .ts) or index (index.json / subscription.json) from a URL or local file path.",
 			InputSchema: obj(map[string]any{"location": str("HTTP(S) URL or local file path")}, "location"),
+		},
+		{
+			Name:        "plugin_convert_idj",
+			Description: "Convert a single .idjplugin JSON payload into AcayFlower's universal afp1 (.afplugin) format.",
+			InputSchema: obj(map[string]any{
+				"source": str("raw .idjplugin JSON content"),
+			}, "source"),
 		},
 		{
 			Name:        "plugin_delete",
@@ -277,23 +284,24 @@ func Tools() []Tool {
 		},
 		{
 			Name:        "plugin_open",
-			Description: "Open an installed plugin directly in the running AcayFlower player against a creator/feed URL.",
+			Description: "Open an installed plugin directly in the running AcayFlower player (pass optional search keyword or creator URL).",
 			InputSchema: obj(map[string]any{
 				"id":          str("installed plugin id"),
-				"creator_url": str("optional creator/feed URL (defaults to the plugin's default input)"),
+				"query":       str("optional search keyword or creator URL (leave empty to open home feed)"),
+				"creator_url": str("alias for query"),
 			}, "id"),
 		},
 		{
 			Name:        "market_sources_list",
-			Description: "List configured plugin marketplace sources (built-in and user custom sources).",
+			Description: "List configured plugin marketplace sources (built-in afp1/idj sources and user custom sources).",
 			InputSchema: obj(map[string]any{}),
 		},
 		{
 			Name:        "market_source_add",
-			Description: "Add a custom plugin marketplace source (GitHub repo URL, raw index.json URL, or ScriptBoard-compatible market gateway URL).",
+			Description: "Add a custom plugin marketplace source (afp1 index.json, idj subscription.json, GitHub repo URL, or open plugin gateway URL).",
 			InputSchema: obj(map[string]any{
 				"name": str("display name for the custom source"),
-				"url":  str("source URL (e.g. https://github.com/owner/repo, https://example.com/index.json, or https://market.example.com)"),
+				"url":  str("source URL (e.g. https://example.com/index.json, https://github.com/owner/repo, or https://gateway.example.com)"),
 			}, "name", "url"),
 		},
 		{
@@ -307,30 +315,31 @@ func Tools() []Tool {
 			InputSchema: obj(map[string]any{
 				"source": str("market source ID, name, or direct URL (optional, defaults to first configured source)"),
 				"query":  str("optional search keyword"),
+				"type":   str("optional type filter: video, shortdrama, comic, feed"),
 			}),
 		},
 		{
 			Name:        "market_install",
-			Description: "Download and install a plugin by ID from a marketplace source.",
+			Description: "Download and install a plugin by ID from a marketplace source (auto-converts .idjplugin to afp1).",
 			InputSchema: obj(map[string]any{
 				"source": str("market source ID, name, or direct URL (optional)"),
-				"id":     str("plugin widget id in the marketplace"),
+				"id":     str("plugin id in the marketplace"),
 			}, "id"),
 		},
 		{
 			Name:        "market_publish",
-			Description: "Upload/publish an installed plugin (or custom source) to a ScriptBoard-compatible open market gateway via POST /api/market/publish.",
+			Description: "Upload/publish an installed plugin (or custom afp1 source) to a custom open plugin gateway via POST /api/plugins/publish.",
 			InputSchema: obj(map[string]any{
-				"source":      str("target market gateway ID, name, or URL (defaults to ScriptBoard open market)"),
+				"source":      str("target upload-capable plugin gateway ID, name, or URL"),
 				"plugin_id":   str("optional installed plugin ID to upload directly"),
 				"id":          str("plugin id (when uploading custom source)"),
-				"kind":        str("bar or js"),
+				"kind":        str("afplugin or js"),
+				"type":        str("video, shortdrama, comic, or feed"),
 				"name":        str("display name"),
 				"version":     str("version string such as 1.0.0"),
 				"author":      str("author handle"),
-				"category":    str("category such as media"),
 				"description": str("short description"),
-				"code":        str("raw source code (optional when plugin_id is given)"),
+				"code":        str("raw .afplugin JSON or JS source code (optional when plugin_id is given)"),
 			}),
 		},
 	}
@@ -384,10 +393,39 @@ func (s Server) callCtx(ctx context.Context, name string, raw json.RawMessage) (
 			return "", errors.New("缺少 source 参数")
 		}
 		fname := str("filename")
+		lower := strings.ToLower(fname)
+		if strings.HasSuffix(lower, ".afplugin") || strings.HasSuffix(lower, ".idjplugin") || strings.HasPrefix(src, "{") {
+			pkg, err := plugin.ParseAFP([]byte(src))
+			if err != nil {
+				return "", err
+			}
+			rt, err := plugin.NewAFPRuntime(pkg.Code)
+			if err != nil {
+				return "", err
+			}
+			report := map[string]any{
+				"ok":           true,
+				"protocol":     plugin.ProtocolAFP1,
+				"manifest":     pkg.Manifest,
+				"capabilities": rt.Capabilities(),
+			}
+			b, _ := json.MarshalIndent(report, "", "  ")
+			return string(b), nil
+		}
+		// Check raw afp1 JS first if it exports default media hooks.
+		if rt, afpErr := plugin.NewAFPRuntime(src); afpErr == nil {
+			report := map[string]any{
+				"ok":           true,
+				"protocol":     plugin.ProtocolAFP1,
+				"capabilities": rt.Capabilities(),
+			}
+			b, _ := json.MarshalIndent(report, "", "  ")
+			return string(b), nil
+		}
 		var m *plugin.Manifest
 		var script string
 		var err error
-		if strings.HasSuffix(strings.ToLower(fname), ".bar") || strings.HasPrefix(src, "<bar") {
+		if strings.HasSuffix(lower, ".bar") || strings.HasPrefix(src, "<bar") {
 			m, script, err = plugin.ParseBar([]byte(src))
 		} else {
 			if fname == "" {
@@ -402,7 +440,7 @@ func (s Server) callCtx(ctx context.Context, name string, raw json.RawMessage) (
 		if err != nil {
 			return "", err
 		}
-		report := map[string]any{"ok": true, "manifest": m}
+		report := map[string]any{"ok": true, "protocol": "moejs", "manifest": m}
 		baseURL := str("base_url")
 		if baseURL == "" {
 			baseURL = m.DefaultInput().Default
@@ -425,6 +463,14 @@ func (s Server) callCtx(ctx context.Context, name string, raw json.RawMessage) (
 			report["article_page"] = page
 		}
 		b, _ := json.MarshalIndent(report, "", "  ")
+		return string(b), nil
+
+	case "plugin_convert_idj":
+		pkg, err := plugin.ConvertIDJBytes([]byte(str("source")))
+		if err != nil {
+			return "", err
+		}
+		b, _ := json.MarshalIndent(pkg, "", "  ")
 		return string(b), nil
 
 	case "plugin_save":
@@ -465,7 +511,11 @@ func (s Server) callCtx(ctx context.Context, name string, raw json.RawMessage) (
 		if s.OpenInPlayer == nil {
 			return "", errors.New("当前为独立 stdio 模式，未连接到运行中的播放器窗口")
 		}
-		if err := s.OpenInPlayer(str("id"), str("creator_url")); err != nil {
+		q := str("query")
+		if q == "" {
+			q = str("creator_url")
+		}
+		if err := s.OpenInPlayer(str("id"), q); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("已在 AcayFlower 中打开插件 %s", str("id")), nil
@@ -504,13 +554,20 @@ func (s Server) callCtx(ctx context.Context, name string, raw json.RawMessage) (
 			return "", err
 		}
 		q := strings.ToLower(str("query"))
-		if q != "" {
+		wantType := strings.ToLower(str("type"))
+		if q != "" || wantType != "" {
 			var filtered []plugin.MarketWidget
 			for _, w := range idx.Widgets {
-				hay := strings.ToLower(w.ID + " " + w.Name + " " + w.Author + " " + w.Description + " " + w.Category)
-				if strings.Contains(hay, q) {
-					filtered = append(filtered, w)
+				if wantType != "" && !strings.EqualFold(w.Type, wantType) && !strings.EqualFold(w.Category, wantType) {
+					continue
 				}
+				if q != "" {
+					hay := strings.ToLower(w.ID + " " + w.Name + " " + w.Author + " " + w.Description + " " + w.Type)
+					if !strings.Contains(hay, q) {
+						continue
+					}
+				}
+				filtered = append(filtered, w)
 			}
 			idx.Widgets = filtered
 		}
@@ -544,9 +601,12 @@ func (s Server) callCtx(ctx context.Context, name string, raw json.RawMessage) (
 		}
 		fname := detail.Manifest.File
 		if fname == "" {
-			if detail.Manifest.Kind == "bar" {
+			switch detail.Manifest.Kind {
+			case "afplugin":
+				fname = detail.Manifest.ID + ".afplugin"
+			case "bar":
 				fname = detail.Manifest.ID + ".bar"
-			} else {
+			default:
 				fname = detail.Manifest.ID + ".mjs"
 			}
 		}
@@ -561,17 +621,27 @@ func (s Server) callCtx(ctx context.Context, name string, raw json.RawMessage) (
 	case "market_publish":
 		targetURL := str("source")
 		if targetURL == "" {
-			targetURL = plugin.DefaultScriptBoardMarketURL
+			for _, src := range s.sources() {
+				if plugin.NewMarketClient(src.URL).CanPublish() {
+					targetURL = src.URL
+					break
+				}
+			}
 		} else {
 			targetURL = s.resolveMarketURL(targetURL)
 		}
+		if targetURL == "" {
+			return "", errors.New("请先通过 market_source_add 添加支持上传的自建插件市场网关地址，并在 source 参数中指定")
+		}
 		req := plugin.PublishRequest{
+			Protocol:    plugin.ProtocolAFP1,
 			ID:          str("id"),
 			Kind:        str("kind"),
+			Type:        str("type"),
 			Name:        str("name"),
 			Version:     str("version"),
 			Author:      str("author"),
-			Category:    str("category"),
+			Category:    str("type"),
 			Description: str("description"),
 			Source:      str("code"),
 		}
@@ -595,8 +665,13 @@ func (s Server) callCtx(ctx context.Context, name string, raw json.RawMessage) (
 			if req.Description == "" {
 				req.Description = m.Description
 			}
+			if req.Type == "" {
+				req.Type = m.Type
+			}
 			if req.Kind == "" {
-				if m.Format == "bar" {
+				if m.IsAFP1() {
+					req.Kind = "afplugin"
+				} else if m.Format == "bar" {
 					req.Kind = "bar"
 				} else {
 					req.Kind = "js"
@@ -618,32 +693,43 @@ func (s Server) callCtx(ctx context.Context, name string, raw json.RawMessage) (
 	}
 }
 
-const pluginGuideText = `# AcayFlower MoeJS 媒体插件开发指南
+const pluginGuideText = `# AcayFlower 通用媒体插件协议 (afp1) 开发指南
 
-AcayFlower 支持标准 MoeJS 媒体组插件（.bar XML 或 .mjs / .js / .ts 脚本），运行在内置纯 Go JS 引擎中。
+AcayFlower 采用高效、纯媒体导向的通用协议 afp1（单文件 .afplugin JSON 包），内置纯 Go JS 引擎与原生网络/HTML/加密宿主能力，并原生自动兼容转换 idj-plugins (.idjplugin / subscription.json) 与 MoeJS 创作者插件。
 
-## 必须导出的两个纯函数
-1. parseCreatorPage(html, baseURL) -> [{ id, url, cover, content }]
-   将创作者/列表页 HTML 解析为多个媒体组（上下切换）。
-2. parseArticlePage(html, pageURL) -> { media: [{ type: "image"|"video", url, poster, role }], content: [] }
-   将单篇帖子/详情页 HTML 解析为组内有序媒体列表（左右切换，底部显示 N 条横线进度）。
+## .afplugin 标准包结构
+{
+  "protocol": "afp1",
+  "manifest": {
+    "protocol": "afp1",
+    "id": "my-media-source",
+    "name": "我的媒体源",
+    "version": "1.0.0",
+    "type": "video", // "video" | "shortdrama" | "comic" | "feed"
+    "description": "一句话说明",
+    "capabilities": ["home", "category", "search", "detail", "play"]
+  },
+  "code": "export default { async home() { ... }, async detail({ id }) { ... }, async play({ dramaId, episodeId }) { ... } }"
+}
 
-## .bar 插件模板示例
-<bar protocol-version="0" version="1.0.0" id="my-media-source" title="我的媒体源" category="media" description="自定义媒体组插件">
-  <permissions>
-    <network origin="https://example.com" />
-  </permissions>
-  <inputs>
-    <input name="creator_url" type="text" label="页面地址" default="https://example.com/u/1" required="true" />
-  </inputs>
-  <script><![CDATA[
-    function parseCreatorPage(html, baseURL) { return []; }
-    function parseArticlePage(html, pageURL) { return { media: [], content: [] }; }
-  ]]></script>
-</bar>
+## 导出的标准异步方法（按需实现）
+- home() -> { categories: [{ id, name, isHome }], items: [{ id, title, cover, coverHeaders, remarks }], hasMore }
+- category({ id, page }) -> { items, page, hasMore }
+- search({ keyword, page }) -> { items, page, hasMore }
+- detail({ id }) -> { title, cover, desc, media?: [{ type: "image"|"video", url, headers }], lines?: [{ name, episodes: [{ id, name }] }], chapters?: [{ id, name }] }
+- play({ dramaId, episodeId }) -> { streams: [{ name, url, format, headers }] }   // 视频/短剧按需解析，HLS 自动代理
+- pages({ mangaId, chapterId }) -> { headers, images: [{ url, headers }] }         // 漫画/套图，底部 N 条横线切换
+
+## 宿主内置原生 API (host.*)
+- host.http.request({ url, method, headers, body, responseType: "text"|"json"|"base64" }) / host.http.get(url, opts)
+- host.html.parse(html) -> select / selectFirst / text / attr / html / outerHtml (goquery 原生 CSS 选择器)
+- host.url.resolve(base, rel)
+- host.crypto: md5 / sha1 / sha256 / sha512 / hmac / randomHex / aes (CBC/ECB/GCM)
+- host.codec: base64Decode / base64Encode / hexEncode / hexDecode / gunzip / convert
+- host.storage: get / set / remove；host.cookie: get / set
 
 ## 推荐工作流
-1. 写好脚本后先调 plugin_check（可传 sample creator_html / article_html 实测）。
+1. 写好 .afplugin（或用 plugin_convert_idj 转换 .idjplugin）后先调 plugin_check 校验。
 2. 调 plugin_save 保存到本地插件目录（AcayFlower 实时生效）。
 3. 调 plugin_open 直接在播放器里打开验证。
-4. 需要分享给他人时，调 market_publish 一键上传到开放插件市场。`
+4. 如需分享，调 market_publish 发布到自定义插件网关。`

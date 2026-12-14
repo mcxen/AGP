@@ -1,0 +1,1371 @@
+{
+  "protocol": "afp1",
+  "name": "AcayFlower 通用媒体插件库（转换自 idj-plugins）",
+  "repo": "mcxen/AGP",
+  "updated_at": 1797247010,
+  "plugins": [
+    {
+      "id": "com.pojiaai.subvod",
+      "name": "SUB影视",
+      "version": "1.1.3",
+      "type": "shortdrama",
+      "author": "linlemon519",
+      "description": "短剧聚合站：首页、分类、搜索、详情、播放",
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/subvod.afplugin",
+      "sha256": "8c25fab644b353f68a4c7a5a521777d966a0b37e3ab770b564a71a4f4faf9e5d"
+    },
+    {
+      "id": "com.pojiaai.duanjutv",
+      "name": "短剧TV",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "linlemon519",
+      "description": "短剧聚合站：分类/搜索/详情/播放",
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/duanjutv.afplugin",
+      "sha256": "18d7e16bd9f5d5f3056cf524036712d3fb3e41ca39f243c40b6a305e60e87c51"
+    },
+    {
+      "id": "com.pojiaai.duanjujui",
+      "name": "短剧剧",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "linlemon519",
+      "description": "短剧聚合站：首页/分类/搜索/详情/播放",
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/duanjujui.afplugin",
+      "sha256": "c715ef646f53bea69a5307922dc47e8e8945da08b66a0527a962b3de70fceb88"
+    },
+    {
+      "id": "com.iduanju.hongguo",
+      "name": "红果短剧",
+      "version": "2.0.23",
+      "type": "shortdrama",
+      "author": "iDuanJu",
+      "description": "红果免费短剧完整版：全维度榜单与筛选、搜索与联想、剧星榜与演员主页、多季切换、官方弹幕、扫码登录与云端同步",
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "suggestions",
+        "detail",
+        "play",
+        "danmaku",
+        "filterPanel",
+        "peopleRank",
+        "person",
+        "authQrStart",
+        "authQrPoll",
+        "accountProfile",
+        "accountLogout",
+        "accountHistory",
+        "accountReportProgress",
+        "accountFavorites",
+        "accountSetFavorite"
+      ],
+      "file": "packages/hongguo.afplugin",
+      "sha256": "cc07c4089a97402faa85432c78f01922129141fff62cef613f8374d4a3a2547d"
+    },
+    {
+      "id": "com.iduanju.hp.drama91",
+      "name": "91短剧",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "AI短剧、漫剧与视频，支持推荐、分类、搜索和分集播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-drama91.afplugin",
+      "sha256": "75b18fceea6330904a5db0453368236e8c113eaa68bd0962caabaa579be53db0"
+    },
+    {
+      "id": "com.iduanju.hp.fyptt",
+      "name": "Fyptt",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "竖屏短视频，支持连续播放和搜索 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-fyptt.afplugin",
+      "sha256": "faabebf47276025c76ee5f8a2628543f558a19c1c810535f178532a188bc0449"
+    },
+    {
+      "id": "com.iduanju.hp.popkontv-shortvideo",
+      "name": "PopkonTV 短视频",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "韩国主播短视频，支持推荐、分页与 MP4 播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-popkontv-shortvideo.afplugin",
+      "sha256": "2192dbce98146c00aadd53ecd03af7b6e6b02fb1c32b953bcdd5dd64a15ed231"
+    },
+    {
+      "id": "com.iduanju.hp.shorties",
+      "name": "Pornhub Shorties",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "竖屏短视频推荐，上下滑动连续播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-shorties.afplugin",
+      "sha256": "ab894bcb8eee9323996cb2c1692343863e33661babf4a5c37c15a1b0a931084f"
+    },
+    {
+      "id": "com.iduanju.hp.redgifs",
+      "name": "RedGifs",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "短视频热门、搜索与 MP4 播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-redgifs.afplugin",
+      "sha256": "2ef09bb194c175204fb539f88d98d255000ded7c2344a59edd5a260b4fe58a15"
+    },
+    {
+      "id": "com.iduanju.hp.soop-shortvideo",
+      "name": "SOOP 短视频",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "SOOP 短视频（源自 Hentai-Park，含 18+ 内容） ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-soop-shortvideo.afplugin",
+      "sha256": "795d0a77cd8917ed8dc0ca46fc74eb9161757e095808243c37034f5b6a6e346a"
+    },
+    {
+      "id": "com.iduanju.hp.swag-shortvideo",
+      "name": "SWAG 短视频",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "台湾与日本成人短视频，支持原生播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-swag-shortvideo.afplugin",
+      "sha256": "3223f89511453154584decb6334aa77d8730236b465b15e6f15d0a9421414bf0"
+    },
+    {
+      "id": "com.iduanju.hp.tikporn",
+      "name": "Tik.porn",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "竖屏短视频推荐，支持连续播放和搜索 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-tikporn.afplugin",
+      "sha256": "6bed46668fa8c0ec1d8d15d1604a6753825b8546b29f9989f7c53defe1eb4a70"
+    },
+    {
+      "id": "com.iduanju.hp.rouvideo-drama",
+      "name": "肉视频短剧",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "AI短剧，支持推荐、搜索和分集播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-rouvideo-drama.afplugin",
+      "sha256": "e96964bf76b8688336d6e3ff367c3440f40d7405cad9ead85d77e518082bbda8"
+    },
+    {
+      "id": "com.iduanju.shanekids",
+      "name": "超短剧",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "iDuanJu",
+      "description": "超短剧 · 短剧聚合站：explore/标签/搜索/详情/播放。POST /api/play 取链，从分片反推公开 CDN 目录免鉴权播放。",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/shanekids.afplugin",
+      "sha256": "e4f8a8b74d79860b62b9ddb542e6528975c086a10551de3a890aa7c7b47f95d9"
+    },
+    {
+      "id": "com.iduanju.huangguo",
+      "name": "黄果短剧",
+      "version": "1.1.7",
+      "type": "shortdrama",
+      "author": "iDuanJu",
+      "description": "黄果 AI 短剧：AI 站 + 视频站 + App 源三路子源，含成人内容，请确认已满 18 岁",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/huangguo.afplugin",
+      "sha256": "fbc4265893c4312fdc48af41d2f22e973ec44e59ccaa5aa645a666b6101bbe05"
+    },
+    {
+      "id": "com.iduanju.hp.huangdou",
+      "name": "黄豆短剧",
+      "version": "1.0.0",
+      "type": "shortdrama",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "AI短剧与漫剧，支持分类、排行、搜索和分集播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-huangdou.afplugin",
+      "sha256": "7e1d42dced70183e930f6d1b77b5f8a6ec594375d7a3abe64da6a102051675b0"
+    },
+    {
+      "id": "com.iduanju.novel.fanqie",
+      "name": "番茄小说",
+      "version": "1.0.1",
+      "type": "novel",
+      "author": "iDuanJu",
+      "description": "番茄小说官网（fanqienovel.com）只读源：书城推荐、排行榜、详情、目录与正文；正文的字体混淆在插件内解码",
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "suggestions",
+        "detail",
+        "chapters",
+        "content"
+      ],
+      "file": "packages/fanqie.afplugin",
+      "sha256": "df3cb3a67afc9524c9449fecc30f97523cba78a4d4873c0ce0d3e3929f8cad57"
+    },
+    {
+      "id": "com.iduanju.music.qq",
+      "name": "QQ 音乐",
+      "version": "1.0.1",
+      "type": "music",
+      "author": "iDuanJu",
+      "description": "QQ 音乐外部插件：搜歌、官方榜单、推荐歌单、歌词翻译、网页登录与音频解析",
+      "capabilities": [
+        "play",
+        "search",
+        "charts",
+        "playlists",
+        "playlistDetail",
+        "lyrics",
+        "accountProfile",
+        "accountLogout"
+      ],
+      "file": "packages/music-qq.afplugin",
+      "sha256": "1e90cf32bd94440236c0ceb6e475f4eaa3060d55aeb39f33b30433fc51872ff4"
+    },
+    {
+      "id": "com.iduanju.music.catalog",
+      "name": "全平台音乐目录（洛雪伴侣）",
+      "version": "1.0.1",
+      "type": "music",
+      "author": "iDuanJu",
+      "description": "免登录聚合网易云/QQ/酷狗/汽水四平台搜歌、热榜、推荐歌单与歌词，专为搭配洛雪自定义音源（.js）播放无损直链而设计",
+      "capabilities": [
+        "search",
+        "charts",
+        "playlists",
+        "playlistDetail",
+        "lyrics",
+        "play"
+      ],
+      "file": "packages/music-catalog.afplugin",
+      "sha256": "6e4f770ead9f0cb24fd189870c2cd47966328795d5b54816518f3820cad1dac4"
+    },
+    {
+      "id": "com.iduanju.music.qishui",
+      "name": "汽水音乐",
+      "version": "1.0.2",
+      "type": "music",
+      "author": "iDuanJu",
+      "description": "汽水音乐外部插件：官方热榜与歌单、原生扫码/网页登录、云歌单同步、歌词与高清音频直连解析",
+      "capabilities": [
+        "play",
+        "search",
+        "charts",
+        "playlists",
+        "playlistDetail",
+        "lyrics",
+        "authQrStart",
+        "authQrPoll",
+        "accountProfile",
+        "accountPlaylists",
+        "accountLogout"
+      ],
+      "file": "packages/music-qishui.afplugin",
+      "sha256": "591f7a36f92ffc0b24ff64af3ccd6707f2a7a737254e678797efb507256a604f"
+    },
+    {
+      "id": "com.iduanju.music.netease",
+      "name": "网易云音乐",
+      "version": "1.0.1",
+      "type": "music",
+      "author": "iDuanJu",
+      "description": "网易云音乐外部插件：搜歌、官方榜单、推荐歌单、日推与私人 FM、歌手/专辑、歌词翻译、扫码/网页登录与云歌单同步",
+      "capabilities": [
+        "play",
+        "search",
+        "charts",
+        "playlists",
+        "playlistDetail",
+        "daily",
+        "fm",
+        "lyrics",
+        "artist",
+        "album",
+        "authQrStart",
+        "authQrPoll",
+        "accountProfile",
+        "accountPlaylists",
+        "accountLogout"
+      ],
+      "file": "packages/music-netease.afplugin",
+      "sha256": "527d582b4cd9b03983ec33532927c99a09afc96bcb0a0ff8d3790ea21eb88051"
+    },
+    {
+      "id": "com.iduanju.music.kugou",
+      "name": "酷狗音乐",
+      "version": "1.0.0",
+      "type": "music",
+      "author": "iDuanJu",
+      "description": "酷狗音乐外部插件：搜歌、官方榜单、精准歌词、网页登录与音频解析",
+      "capabilities": [
+        "play",
+        "search",
+        "charts",
+        "lyrics",
+        "accountProfile",
+        "accountLogout"
+      ],
+      "file": "packages/music-kugou.afplugin",
+      "sha256": "af1651e89d3114dbfccaf7236d149bd3734f304c5236f16e11c2dae70e337748"
+    },
+    {
+      "id": "com.iduanju.video.kanju",
+      "name": "看剧AI",
+      "version": "1.0.2",
+      "type": "video",
+      "author": "iDuanJu",
+      "description": "kanju.ai 影视聚合源：推荐/分类/多维筛选/搜索/联想/详情/4K及官方多线路解析播放与分片弹幕。",
+      "capabilities": [
+        "home",
+        "category",
+        "filterPanel",
+        "search",
+        "suggestions",
+        "detail",
+        "play",
+        "danmaku"
+      ],
+      "file": "packages/kanju.afplugin",
+      "sha256": "6916f48f51b6649b29c05cc343aa1914efcf74b48945e4e91e63245326dc3a52"
+    },
+    {
+      "id": "com.iduanju.hp.av123",
+      "name": "123AV",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "JAV 视频，支持推荐、热门、搜索与 HLS 播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-av123.afplugin",
+      "sha256": "61698c463c33a72e003d2a6a7c08853c6074362c1eaf73ff08d80d500c665bb5"
+    },
+    {
+      "id": "com.idj.bundled.tx634",
+      "name": "634影视",
+      "version": "1.1.2",
+      "type": "video",
+      "author": "YG",
+      "description": "634.tv：12 分区、排序筛选、搜索联想、多线路按码率择优 ｜ 18+",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "suggestions",
+        "detail",
+        "play",
+        "filterPanel"
+      ],
+      "file": "packages/com.idj.bundled.tx634.afplugin",
+      "sha256": "a2cf3ea50e956daaed28e958352397705c412976d5f7ba3d05ee8c76adf3b9d1"
+    },
+    {
+      "id": "com.idj.911bl",
+      "name": "911爆料",
+      "version": "1.0.12",
+      "type": "video",
+      "author": "s949492225",
+      "description": "911爆料：首页、今日大瓜、正文图文与多视频卡片、搜索和 HLS 播放。",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/911bl.afplugin",
+      "sha256": "8bdefecc9282e83f809e6f36fd1c7412f5b9eefc2a1fb8c3ac71e77ec7c135c8"
+    },
+    {
+      "id": "com.idj.bundled.91porn",
+      "name": "91Porn",
+      "version": "1.0.18",
+      "type": "video",
+      "author": "s949492225",
+      "description": "91Porn 视频列表、分类、搜索、账号状态与播放地址解析。",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play",
+        "accountProfile",
+        "accountLogout"
+      ],
+      "file": "packages/91porn.afplugin",
+      "sha256": "cd102fa16e7a6aadf2bd1438c03e5e82252df4b1a876423998f891887a6f87c8"
+    },
+    {
+      "id": "com.iduanju.hp.cam4",
+      "name": "CAM4",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "公开直播间 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-cam4.afplugin",
+      "sha256": "ccee0561ef10a54b6b90e9d4010d97292b63fb7a46db88b6d52a537ea825a4ca"
+    },
+    {
+      "id": "com.iduanju.hp.camwhoresbay-recording",
+      "name": "CamwhoresBay 亚洲录播",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "韩国、日本与中国主播录播，支持搜索和 MP4 播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-camwhoresbay-recording.afplugin",
+      "sha256": "f730e7ccc32bc75257fe387597a31f08e0660acebe2ec4fccde997f6fd27a1e1"
+    },
+    {
+      "id": "com.idj.bundled.eporner",
+      "name": "Eporner",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "i短剧",
+      "description": "Eporner · 官方公开 API · HLS + MP4 多画质",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/eporner.afplugin",
+      "sha256": "102017c7012163db5638c9f07e97548e19f856a3f7348ac6f7872f3367b3fabc"
+    },
+    {
+      "id": "com.iduanju.hp.eroasmr",
+      "name": "EroASMR",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "真人 ASMR 视频，支持浏览和搜索 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-eroasmr.afplugin",
+      "sha256": "ca6255940adaa4fe63abe79da7b5b914709009f94e262d694a7fce831c327121"
+    },
+    {
+      "id": "com.idj.bundled.hqporner",
+      "name": "HQPorner",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "i短剧",
+      "description": "HQPorner · MP4 多画质（mydaddy.cc 嵌入页，需代理）",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hqporner.afplugin",
+      "sha256": "a787548b4eb641784459bdeea7b828c9fe472b7e2741c28132bdb7057b7de56f"
+    },
+    {
+      "id": "com.iduanju.hp.hanime",
+      "name": "Hanime.tv",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "里番目录、排行与搜索；支持应用内多清晰度播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-hanime.afplugin",
+      "sha256": "6d531df819f34876680a823a23d84c63d798dbb7cb1fdbcc08c3b2ac63335631"
+    },
+    {
+      "id": "com.idj.bundled.hanime1",
+      "name": "Hanime1",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "i短剧",
+      "description": "Hanime1.me · 里番 / 泡面番 / 3DCG（MP4 直链，常需 Cloudflare 验证）",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hanime1.afplugin",
+      "sha256": "c88d2be27987bdba19c99a13fe3b98c4a3cae40b2573673f6a30a55f8764fa93"
+    },
+    {
+      "id": "com.iduanju.hp.hentaihaven",
+      "name": "HentaiHaven",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "里番目录、搜索与 HLS 播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-hentaihaven.afplugin",
+      "sha256": "d4a5a4bb3e6365995f018c9054c574f5f527283d0794dd74b9a99841d63dbabe"
+    },
+    {
+      "id": "com.iduanju.hp.iwara",
+      "name": "Iwara",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "动画与创作视频，支持搜索、分级与多清晰度播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-iwara.afplugin",
+      "sha256": "c8a06a3eabef5cd2c06b122eddfd517276ee6512375b2e86dbcd2154128130a1"
+    },
+    {
+      "id": "com.idj.bundled.jable",
+      "name": "Jable",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "i短剧",
+      "description": "Jable.TV · HLS 直连（镜像 jable.tv / fs1.app）",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/jable.afplugin",
+      "sha256": "f571fc41a19a55356227c935edfcd7c4605bcf85e5e149e507676f50f31c48da"
+    },
+    {
+      "id": "com.iduanju.hp.koreanbj-recording",
+      "name": "KoreanBJ.club 录播",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "韩国主播录播，支持热门、分页、搜索与原生播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-koreanbj-recording.afplugin",
+      "sha256": "3aef66125422eb2c2390ffaccc920689077fbb1bf5750ce93e5248412091557c"
+    },
+    {
+      "id": "com.idj.bundled.missav",
+      "name": "MissAV",
+      "version": "1.0.1",
+      "type": "video",
+      "author": "i短剧",
+      "description": "MissAV · HLS 1080P/720P/480P（5 镜像自动探测，c.surrit.com 直连播放）",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/missav.afplugin",
+      "sha256": "f5ad4f9a603a34c55678aefe4dff77fdd46cbc2904eed7efe1a726499337e98a"
+    },
+    {
+      "id": "com.iduanju.hp.popkontv-recording",
+      "name": "PopkonTV 录播",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "韩国主播录播，支持推荐、分页与 MP4 播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-popkontv-recording.afplugin",
+      "sha256": "52bb18a0a112e0bd3f2cbb1a02d2702cde79cd6ade991e1ac786be99f2a8c4af"
+    },
+    {
+      "id": "com.idj.bundled.pornhub",
+      "name": "Pornhub",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "i短剧",
+      "description": "Pornhub · HLS 1080P/720P/480P（需代理）",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/pornhub.afplugin",
+      "sha256": "b98eb445b5af251ecd259fc13c6262f8b314234e03035ea157340b844a19cf3f"
+    },
+    {
+      "id": "com.idj.bundled.redtube",
+      "name": "RedTube",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "i短剧",
+      "description": "RedTube · HLS + MP4 多画质（需代理）",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/redtube.afplugin",
+      "sha256": "4d01220b2caf77d8a8acc1c8aa97b0df2a88ed6f591a44771f02954dabbf8c98"
+    },
+    {
+      "id": "com.iduanju.hp.rule34video",
+      "name": "Rule34Video",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "同人动画与游戏角色短片，支持评分榜、搜索和多清晰度 MP4 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-rule34video.afplugin",
+      "sha256": "24030332b755cbb4869fc1e99f21ad419604dabae06585909b286b2ac42d200b"
+    },
+    {
+      "id": "com.iduanju.hp.soop",
+      "name": "SOOP",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "韩国性感舞蹈与比基尼直播，按原站标签筛选 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-soop.afplugin",
+      "sha256": "2c482f02eb6e5b4b363e3c9ffdac17d85e8339897d7342bb2569418b02872f25"
+    },
+    {
+      "id": "com.iduanju.hp.soop-recording",
+      "name": "SOOP 录播",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "SOOP 录播（源自 Hentai-Park，含 18+ 内容） ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-soop-recording.afplugin",
+      "sha256": "7f03ec0fe7c6025fb90a1618bdffac8c8f4fb330b17646261f4fb5671f1dcd22"
+    },
+    {
+      "id": "com.iduanju.hp.spankbang",
+      "name": "SpankBang",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "综合成人视频，支持推荐、搜索与多清晰度MP4；站点验证在后台处理 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-spankbang.afplugin",
+      "sha256": "d9d7b219ece97c17c3f77d4f1f59ad2b5eaceef2970ba22d0745c362e1644e82"
+    },
+    {
+      "id": "com.iduanju.hp.supjav",
+      "name": "SupJav",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "JAV 视频，支持热门、搜索与多线路播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-supjav.afplugin",
+      "sha256": "a6a0270a741a6f557b0f154dd357f763220597bffcfc6817b037b0e4dea6b7a4"
+    },
+    {
+      "id": "com.iduanju.hp.thumbzilla",
+      "name": "Thumbzilla",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "成人视频，支持热门、搜索和多清晰度 MP4 播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-thumbzilla.afplugin",
+      "sha256": "52a3d15590aefd32fe5f2878ea9fe04a9c190d7004d489e550558c29fbc474eb"
+    },
+    {
+      "id": "com.iduanju.hp.tubesafari",
+      "name": "TubeSafari",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "综合成人视频搜索，常见来源优先原生播放，其他来源使用网页播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-tubesafari.afplugin",
+      "sha256": "52baa8911c9243bb9598eb40d500c916b7efebf2348b3bb65c31b979c4632d31"
+    },
+    {
+      "id": "com.idj.bundled.xnxx",
+      "name": "XNXX",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "i短剧",
+      "description": "XNXX · HLS 自适应 + MP4（需代理）",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/xnxx.afplugin",
+      "sha256": "187f92c9d0eb2f556fd31fb1eaf211194371502b5bca90eb87314c0b91128114"
+    },
+    {
+      "id": "com.idj.bundled.xvideos",
+      "name": "XVideos",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "i短剧",
+      "description": "XVideos · HLS 自适应 + MP4（需代理）",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/xvideos.afplugin",
+      "sha256": "87e287c3c1bb9e10c79d1ded6b72bd3302f85f8d67c9b4ffbf13c4c617abb0e5"
+    },
+    {
+      "id": "com.iduanju.hp.xlovecam",
+      "name": "XloveCam",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "公开直播间 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-xlovecam.afplugin",
+      "sha256": "87d9aaa7de90a15e9e3c69377a89f117507cc419c951ab7b27ac4480422863e0"
+    },
+    {
+      "id": "com.idj.bundled.youporn",
+      "name": "YouPorn",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "i短剧",
+      "description": "YouPorn · HLS + MP4 多画质（需代理）",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/youporn.afplugin",
+      "sha256": "7fcc4a0ec185139e58bbbad1ed9d21488319b783d59d8da470878c9a96ea3bbc"
+    },
+    {
+      "id": "com.iduanju.hp.ixxx",
+      "name": "iXXX",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "综合成人视频搜索，常见来源优先原生播放，其他来源使用网页播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-ixxx.afplugin",
+      "sha256": "0021fc67bad13264031601d35449f3429fcccdb05dadbea83cfe0847835a799a"
+    },
+    {
+      "id": "com.iduanju.hp.xhamster",
+      "name": "xHamster",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "综合成人视频，支持推荐、搜索和多清晰度播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-xhamster.afplugin",
+      "sha256": "41e5cec6e98a75a00fa2a5291ce37212ea232abdd9414c2956faaf6ae5f83909"
+    },
+    {
+      "id": "com.iduanju.video.thdh",
+      "name": "探花视频",
+      "version": "1.0.1",
+      "type": "video",
+      "author": "iDuanJu",
+      "description": "探花视频（thdh.cc 系）：全量 CDN 封面镜像、真实 HLS 画质解析与干净无广告多线路直连",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/thdh.afplugin",
+      "sha256": "3c3683a2c4e797114a5ec53996e40ec484ee73d58a206aa51ed514fc4f6f06af"
+    },
+    {
+      "id": "com.iduanju.video.kanju.adult",
+      "name": "看剧AI · 午夜剧场",
+      "version": "1.0.3",
+      "type": "video",
+      "author": "iDuanJu",
+      "description": "kanju.ai 午夜剧场（伦理区）：动态片单、伦理影片多维筛选（地区/年份/排序/动漫分类）、搜索与历史片单。",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "filterPanel",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/kanju-adult.afplugin",
+      "sha256": "7d12c100c63a0c38d2f5ea6bb242326d23f4cac5b890aecb880317902d975afe"
+    },
+    {
+      "id": "com.iduanju.hp.rouvideo",
+      "name": "肉视频",
+      "version": "1.0.0",
+      "type": "video",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "成人视频库，支持分类、搜索与原生 HLS 播放 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "play"
+      ],
+      "file": "packages/hp-rouvideo.afplugin",
+      "sha256": "180b8ce9983cfe674e4ba02dd891adea0c5c16bfe4c2f692f320c777dc9a554b"
+    },
+    {
+      "id": "com.iduanju.comic.mangadex",
+      "name": "MangaDex",
+      "version": "1.0.1",
+      "type": "comic",
+      "author": "iDuanJu",
+      "description": "MangaDex 官方公开 API · 仅全年龄/轻度分级 · 中文与英文章节",
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/mangadex.afplugin",
+      "sha256": "67583e19f502c5cb7feca5602bf2a416cf227c8130b77e0f08c59e830ec98b85"
+    },
+    {
+      "id": "com.iduanju.comic.baozimh",
+      "name": "包子漫画",
+      "version": "1.0.1",
+      "type": "comic",
+      "author": "iDuanJu",
+      "description": "国漫 / 日漫 / 韩漫中文漫画源（多镜像自动回退）",
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/baozimh.afplugin",
+      "sha256": "f9325033d5c7f5875daca8098599de78a0f5dd4313de1d3593e64215b5957537"
+    },
+    {
+      "id": "com.idj.bundled.jm18comic",
+      "name": "18comic 禁漫",
+      "version": "1.0.1",
+      "type": "comic",
+      "author": "i短剧",
+      "description": "18comic（禁漫天堂）中文成人漫画。自动轮换镜像（发布页 jmcomicgo.org），Cloudflare 在本插件独立的隐藏网页里验证，图片分段由 App 原生还原。",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/jm18comic.afplugin",
+      "sha256": "c41898481429dc48e252278f7d7f59f8c9874eb9aa444ecb4bbac19371d24e58"
+    },
+    {
+      "id": "com.iduanju.hp.cosplaytele",
+      "name": "CosplayTele",
+      "version": "1.0.1",
+      "type": "comic",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "CosplayTele（源自 Hentai-Park，含 18+ 内容） ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/hp-cosplaytele.afplugin",
+      "sha256": "666be09a0fbe0229f88581884569a29f93f70e35afd4dfea5e406dc241e0de8f"
+    },
+    {
+      "id": "com.iduanju.hp.danbooru",
+      "name": "Danbooru",
+      "version": "1.0.0",
+      "type": "comic",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "二次元图片图集，保留站内安全、擦边与 R18 分级 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/hp-danbooru.afplugin",
+      "sha256": "15eb02f4f3f47511ccf630664b72c8ed02ef285e66bcc3f073935ddb0c9e447a"
+    },
+    {
+      "id": "com.iduanju.hp.ehentai",
+      "name": "E-Hentai",
+      "version": "1.0.0",
+      "type": "comic",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "历史最悠久的画廊站，标签体系完善；登录后可切换里站 ExHentai ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/hp-ehentai.afplugin",
+      "sha256": "4bcbd28b740dd0506cacdace0a4111552ef635c0ebc33ed5697c1b3acf7d5b96"
+    },
+    {
+      "id": "com.iduanju.hp.gelbooru",
+      "name": "Gelbooru",
+      "version": "1.0.0",
+      "type": "comic",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "成人美图画廊，支持评分排序、搜索与原图 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/hp-gelbooru.afplugin",
+      "sha256": "33acd30a2896b9b6aaa9342c97468e55d592f42070c3ee0b2a4a279575b28976"
+    },
+    {
+      "id": "com.idj.bundled.komikindo",
+      "name": "Komikindo",
+      "version": "1.0.0",
+      "type": "comic",
+      "author": "i短剧",
+      "description": "Komikindo（印尼语）成人漫画 / 同人 / 韩漫。图片需要 Referer，插件已处理。",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/komikindo.afplugin",
+      "sha256": "8ff1690b6dfa61d4aa4ff97223618dba65b01dae34d49b09aaff79dcdf31ed4e"
+    },
+    {
+      "id": "com.idj.bundled.manga18fx",
+      "name": "Manga18fx",
+      "version": "1.0.0",
+      "type": "comic",
+      "author": "i短剧",
+      "description": "Manga18fx 英文成人韩漫（Manhwa）。不需要登录。",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/manga18fx.afplugin",
+      "sha256": "ab85a3f7248aad3ff454f3363086c107cdcd7baa0c0c3905add01e76d64b9575"
+    },
+    {
+      "id": "com.iduanju.hp.nudecosplay",
+      "name": "NudeCosplay",
+      "version": "1.0.1",
+      "type": "comic",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "NudeCosplay（源自 Hentai-Park，含 18+ 内容） ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/hp-nudecosplay.afplugin",
+      "sha256": "20954a134fca9646e82123f07cc380799b04ca01846d83c77cbf02f013329327"
+    },
+    {
+      "id": "com.iduanju.hp.pixibb",
+      "name": "PixiBB",
+      "version": "1.0.1",
+      "type": "comic",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "PixiBB（源自 Hentai-Park，含 18+ 内容） ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/hp-pixibb.afplugin",
+      "sha256": "3144dd5d347ea0c24da72227f5e7423fa2cf5d072b27b6be3285779dbc000049"
+    },
+    {
+      "id": "com.iduanju.hp.pornpics",
+      "name": "PornPics",
+      "version": "1.0.0",
+      "type": "comic",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "国际写真图集，支持评分榜、热门、搜索与整套原图阅读 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/hp-pornpics.afplugin",
+      "sha256": "50a32c340e378e381850ddd7732ee32353cdff3afe9f6c2b5b6efe222049da1e"
+    },
+    {
+      "id": "com.iduanju.hp.nhentai",
+      "name": "nhentai",
+      "version": "1.0.0",
+      "type": "comic",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "海量同人志，官方 API，支持标签语法与语言过滤 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/hp-nhentai.afplugin",
+      "sha256": "e4813ea23c362318d2edbe0102acd9c516e7647db3283beeeb1680759555ea5d"
+    },
+    {
+      "id": "com.iduanju.hp.yandere",
+      "name": "yande.re",
+      "version": "1.0.0",
+      "type": "comic",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "成人插画图库，支持评分排序、搜索与原图 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/hp-yandere.afplugin",
+      "sha256": "5d4b0b5b0313f8c186a78c46408d99d884f9a0479bba5490a0516b64c8ce7d16"
+    },
+    {
+      "id": "com.iduanju.manwa",
+      "name": "漫蛙漫画",
+      "version": "1.0.0",
+      "type": "comic",
+      "author": "iDuanJu 社区",
+      "description": "漫蛙漫画（fuwbm.cc / manwaup.cc 镜像）：最近更新、分类筛选、榜单、搜索、章节阅读。章节图片由 App 原生 AES-128-CBC 解密。",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/manwa.afplugin",
+      "sha256": "8eed7970cf8c76fa90055f93339933cfcca7ccd807e21382c4f4a50524f0d636"
+    },
+    {
+      "id": "com.iduanju.hp.wnacg",
+      "name": "绅士漫画",
+      "version": "1.0.0",
+      "type": "comic",
+      "author": "twobirdsfly (Hentai-Park)",
+      "description": "汉化漫画与图集，支持多话合集和自动切换线路 ｜ 来源：github.com/twobirdsfly/Hentai-Park",
+      "adult": true,
+      "capabilities": [
+        "home",
+        "category",
+        "search",
+        "detail",
+        "pages"
+      ],
+      "file": "packages/hp-wnacg.afplugin",
+      "sha256": "24f6d9108f1d5f8816ff94fc7df027ad9aa9831d3cb3787b8ace0a45cfd3897e"
+    }
+  ]
+}

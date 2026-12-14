@@ -24,26 +24,46 @@ type InputSpec struct {
 	Required bool   `json:"required,omitempty"`
 }
 
-// Manifest holds metadata, permissions, and storage info for an installed MoeJS media plugin.
+// Manifest holds metadata, capabilities, and storage info for an installed media plugin (afp1 or legacy moejs).
 type Manifest struct {
-	ID          string      `json:"id"`
-	Name        string      `json:"name"`
-	Version     string      `json:"version,omitempty"`
-	Author      string      `json:"author,omitempty"`
-	Category    string      `json:"category,omitempty"`
-	Icon        string      `json:"icon,omitempty"`
-	Description string      `json:"description,omitempty"`
-	Format      string      `json:"format"` // "bar" or "script"
-	File        string      `json:"file"`   // stored filename inside plugins dir
-	OriginURL   string      `json:"origin_url,omitempty"`
-	SHA256      string      `json:"sha256,omitempty"`
-	Origins     []string    `json:"origins,omitempty"`
-	Inputs      []InputSpec `json:"inputs,omitempty"`
-	Enabled     bool        `json:"enabled"`
+	Protocol     string      `json:"protocol,omitempty"`     // "afp1" (universal) or "moejs" (legacy)
+	ID           string      `json:"id"`
+	Name         string      `json:"name"`
+	Version      string      `json:"version,omitempty"`
+	Type         string      `json:"type,omitempty"`         // "video", "shortdrama", "comic", "feed", "music", "novel"
+	Author       string      `json:"author,omitempty"`
+	Category     string      `json:"category,omitempty"`
+	Icon         string      `json:"icon,omitempty"`
+	Description  string      `json:"description,omitempty"`
+	Adult        bool        `json:"adult,omitempty"`
+	Capabilities []string    `json:"capabilities,omitempty"`
+	Format       string      `json:"format"` // "afplugin", "bar", or "script"
+	File         string      `json:"file"`   // stored filename inside plugins dir
+	OriginURL    string      `json:"origin_url,omitempty"`
+	SHA256       string      `json:"sha256,omitempty"`
+	Origins      []string    `json:"origins,omitempty"`
+	Inputs       []InputSpec `json:"inputs,omitempty"`
+	Enabled      bool        `json:"enabled"`
 }
 
-// DefaultInput returns the primary input field spec (usually creator_url).
+// IsAFP1 reports whether this manifest uses AcayFlower's universal media plugin protocol.
+func (m Manifest) IsAFP1() bool {
+	return m.Protocol == ProtocolAFP1 || m.Format == "afplugin"
+}
+
+// DefaultInput returns the primary input field spec.
 func (m Manifest) DefaultInput() InputSpec {
+	if m.IsAFP1() {
+		if len(m.Inputs) > 0 {
+			return m.Inputs[0]
+		}
+		return InputSpec{
+			Name:     "query",
+			Type:     "text",
+			Label:    "搜索关键词（留空直接打开首页）",
+			Required: false,
+		}
+	}
 	for _, in := range m.Inputs {
 		if in.Name == "creator_url" {
 			return in
@@ -65,17 +85,21 @@ func (m Manifest) DefaultInput() InputSpec {
 	}
 }
 
-// IndexEntry describes one plugin discovered from a MoeJS index.json or sources.json manifest.
+// IndexEntry describes one plugin discovered from an afp1 index.json, idj subscription.json, or legacy index.
 type IndexEntry struct {
-	ID          string
-	Name        string
-	Version     string
-	Author      string
-	Description string
-	FileURL     string // resolved relative to index location (local path or HTTPS URL)
-	SHA256      string
-	Host        string
-	Format      string // "bar" or "script"
+	Protocol     string
+	ID           string
+	Name         string
+	Version      string
+	Type         string
+	Author       string
+	Description  string
+	Adult        bool
+	Capabilities []string
+	FileURL      string // resolved relative to index location (local path or HTTP(S) URL)
+	SHA256       string
+	Host         string
+	Format       string // "afplugin", "bar", or "script"
 }
 
 type barXML struct {
@@ -236,12 +260,26 @@ func ParseScriptMeta(filename string, data []byte) (*Manifest, string, error) {
 	return m, script, nil
 }
 
-// ParseIndex parses either a MoeJS index.json (widgets array) or sources.json (sources array).
+// ParseIndex parses an afp1 index.json, an idj-plugins subscription.json, or a legacy MoeJS index.json / sources.json.
 func ParseIndex(data []byte, baseLocation string) ([]IndexEntry, error) {
 	var raw struct {
-		Version int    `json:"version"`
-		Schema  int    `json:"schema"`
-		Runtime string `json:"runtime"`
+		Protocol string `json:"protocol"`
+		Version  int    `json:"version"`
+		Schema   int    `json:"schema"`
+		Runtime  string `json:"runtime"`
+		Plugins  []struct {
+			ID           string   `json:"id"`
+			Name         string   `json:"name"`
+			Version      string   `json:"version"`
+			Type         string   `json:"type"`
+			Author       string   `json:"author"`
+			Description  string   `json:"description"`
+			Adult        bool     `json:"adult"`
+			Capabilities []string `json:"capabilities"`
+			File         string   `json:"file"`
+			Manifest     string   `json:"manifest"` // idj-plugins subscription.json field
+			SHA256       string   `json:"sha256"`
+		} `json:"plugins"`
 		Widgets []struct {
 			ID          string `json:"id"`
 			Kind        string `json:"kind"`
@@ -264,6 +302,32 @@ func ParseIndex(data []byte, baseLocation string) ([]IndexEntry, error) {
 	}
 
 	var out []IndexEntry
+	for _, p := range raw.Plugins {
+		ref := strings.TrimSpace(p.File)
+		if ref == "" {
+			ref = strings.TrimSpace(p.Manifest)
+		}
+		if ref == "" {
+			continue
+		}
+		out = append(out, IndexEntry{
+			Protocol:     ProtocolAFP1,
+			ID:           sanitizeID(p.ID),
+			Name:         strings.TrimSpace(p.Name),
+			Version:      strings.TrimSpace(p.Version),
+			Type:         strings.TrimSpace(p.Type),
+			Author:       strings.TrimSpace(p.Author),
+			Description:  strings.TrimSpace(p.Description),
+			Adult:        p.Adult,
+			Capabilities: p.Capabilities,
+			FileURL:      resolveRelative(baseLocation, ref),
+			SHA256:       strings.ToLower(strings.TrimSpace(p.SHA256)),
+			Format:       "afplugin",
+		})
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
 	for _, w := range raw.Widgets {
 		if strings.TrimSpace(w.File) == "" {
 			continue
@@ -271,6 +335,8 @@ func ParseIndex(data []byte, baseLocation string) ([]IndexEntry, error) {
 		format := "bar"
 		if ext := strings.ToLower(path.Ext(w.File)); ext == ".mjs" || ext == ".js" || ext == ".ts" {
 			format = "script"
+		} else if ext == ".afplugin" || ext == ".idjplugin" {
+			format = "afplugin"
 		}
 		out = append(out, IndexEntry{
 			ID:          sanitizeID(w.ID),
@@ -309,7 +375,7 @@ func ParseIndex(data []byte, baseLocation string) ([]IndexEntry, error) {
 		})
 	}
 	if len(out) == 0 {
-		return nil, errors.New("索引文件中未发现可用 MoeJS 插件")
+		return nil, errors.New("索引文件中未发现可用媒体插件")
 	}
 	return out, nil
 }

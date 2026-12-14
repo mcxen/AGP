@@ -40,24 +40,37 @@ func (m mcpSettings) portOrDefault() int {
 	return 19830
 }
 
+// HomePin stores a user-pinned subscription, plugin preset, or folder on the Home screen.
+type HomePin struct {
+	ID     string            `json:"id"`
+	Kind   string            `json:"kind"` // "plugin" or "local"
+	Title  string            `json:"title"`
+	Sub    string            `json:"sub,omitempty"`
+	Target string            `json:"target"` // pluginID or local folder path
+	Params map[string]string `json:"params,omitempty"`
+}
+
 type preferences struct {
-	Folders       map[string]rule
-	Favorites     map[string]bool
-	History       []string
-	Local         []string
-	Resume        map[string]float64
-	Volume        float64
-	Rate          float64
-	Loop          *bool
-	AutoHide      *bool
-	Enhance       int
-	FitCover      bool
-	GridMode      bool
-	HideLibrary   bool
-	HideQueue     bool
-	MarketSources []plugin.MarketSource `json:"market_sources,omitempty"`
-	ActiveMarket  string                `json:"active_market,omitempty"`
-	MCP           mcpSettings           `json:"mcp,omitempty"`
+	Folders         map[string]rule
+	Favorites       map[string]bool
+	History         []string
+	Local           []string
+	Resume          map[string]float64
+	Volume          float64
+	Rate            float64
+	Loop            *bool
+	AutoHide        *bool
+	Enhance         int
+	FitCover        bool
+	GridMode        bool
+	HideLibrary     bool
+	HideQueue       bool
+	HomeInitialized bool                         `json:"home_initialized,omitempty"`
+	HomePins        []HomePin                    `json:"home_pins,omitempty"`
+	PluginParams    map[string]map[string]string `json:"plugin_params,omitempty"`
+	MarketSources   []plugin.MarketSource        `json:"market_sources,omitempty"`
+	ActiveMarket    string                       `json:"active_market,omitempty"`
+	MCP             mcpSettings                  `json:"mcp,omitempty"`
 }
 
 func boolPtr(v bool) *bool { return &v }
@@ -90,6 +103,22 @@ func readPreferences(file string) preferences {
 	}
 	if prefs.Resume == nil {
 		prefs.Resume = map[string]float64{}
+	}
+	if prefs.PluginParams == nil {
+		prefs.PluginParams = map[string]map[string]string{}
+	}
+	if !prefs.HomeInitialized {
+		prefs.HomeInitialized = true
+		prefs.HomePins = []HomePin{{
+			ID:     "pin-cum-default",
+			Kind:   "plugin",
+			Title:  "cum.st · Patreon 6255090",
+			Sub:    plugin.DefaultCumCreatorURL,
+			Target: plugin.BuiltinCumPluginID,
+			Params: map[string]string{
+				"creator_url": plugin.DefaultCumCreatorURL,
+			},
+		}}
 	}
 	if prefs.Volume <= 0 || prefs.Volume > 1 {
 		prefs.Volume = 1

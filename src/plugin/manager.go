@@ -107,15 +107,19 @@ func (m *Manager) ReadSource(id string) (Manifest, string, error) {
 	return manifest, string(raw), nil
 }
 
-// SaveSource validates, compiles, and persists a raw plugin source string (.bar, .mjs, .js, or .ts).
+// SaveSource validates, compiles, and persists a raw plugin source string (.afplugin, .idjplugin, .bar, .mjs, .js, or .ts).
 func (m *Manager) SaveSource(filename, rawSource, originURL, author string) (Manifest, error) {
-	if strings.TrimSpace(rawSource) == "" {
+	trimmed := strings.TrimSpace(rawSource)
+	if trimmed == "" {
 		return Manifest{}, errors.New("插件源码不能为空")
 	}
 	if strings.TrimSpace(filename) == "" {
-		if strings.HasPrefix(strings.TrimSpace(rawSource), "<bar") {
+		switch {
+		case strings.HasPrefix(trimmed, "{"):
+			filename = "plugin.afplugin"
+		case strings.HasPrefix(trimmed, "<bar"):
 			filename = "plugin.bar"
-		} else {
+		default:
 			filename = "plugin.mjs"
 		}
 	}
@@ -156,7 +160,7 @@ func (m *Manager) Remove(id string) error {
 	return nil
 }
 
-// InstallFile installs a local .bar, .mjs/.js/.ts adapter, or MoeJS index.json / sources.json.
+// InstallFile installs a local .afplugin, .idjplugin, .bar, .mjs/.js/.ts adapter, or index.json / subscription.json.
 func (m *Manager) InstallFile(ctx context.Context, filePath string) ([]Manifest, error) {
 	absPath, err := filepath.Abs(strings.TrimSpace(filePath))
 	if err != nil {
@@ -168,6 +172,13 @@ func (m *Manager) InstallFile(ctx context.Context, filePath string) ([]Manifest,
 	}
 	ext := strings.ToLower(filepath.Ext(absPath))
 	if ext == ".json" {
+		if isSingleAFPPackage(data) {
+			item, err := m.installSingle(filepath.Base(absPath), data, absPath, "", "")
+			if err != nil {
+				return nil, err
+			}
+			return []Manifest{item}, nil
+		}
 		return m.installIndexData(ctx, data, absPath, false)
 	}
 	item, err := m.installSingle(filepath.Base(absPath), data, absPath, "", "")
@@ -202,6 +213,13 @@ func (m *Manager) installURL(ctx context.Context, rawURL string, allowLoopback b
 	u, _ := url.Parse(rawURL)
 	baseName := filepath.Base(u.Path)
 	ext := strings.ToLower(filepath.Ext(baseName))
+	if ext == ".afplugin" || ext == ".idjplugin" || isSingleAFPPackage(data) {
+		item, err := m.installSingle(baseName, data, rawURL, "", "")
+		if err != nil {
+			return nil, err
+		}
+		return []Manifest{item}, nil
+	}
 	if ext == ".json" || (len(data) > 0 && strings.HasPrefix(strings.TrimSpace(string(data)), "{")) {
 		return m.installIndexData(ctx, data, rawURL, allowLoopback)
 	}
@@ -210,6 +228,22 @@ func (m *Manager) installURL(ctx context.Context, rawURL string, allowLoopback b
 		return nil, err
 	}
 	return []Manifest{item}, nil
+}
+
+func isSingleAFPPackage(data []byte) bool {
+	trimmed := strings.TrimSpace(string(data))
+	if !strings.HasPrefix(trimmed, "{") {
+		return false
+	}
+	var probe struct {
+		Manifest json.RawMessage `json:"manifest"`
+		Code     string          `json:"code"`
+		Files    map[string]any  `json:"files"`
+	}
+	if json.Unmarshal(data, &probe) != nil {
+		return false
+	}
+	return len(probe.Manifest) > 2 && (strings.TrimSpace(probe.Code) != "" || len(probe.Files) > 0)
 }
 
 func (m *Manager) installIndexData(ctx context.Context, data []byte, baseLoc string, allowLoopback bool) ([]Manifest, error) {
@@ -241,6 +275,50 @@ func (m *Manager) installSingle(filename string, raw []byte, originLoc, author, 
 	ext := strings.ToLower(filepath.Ext(filename))
 	trimmed := strings.TrimSpace(string(raw))
 
+	// Path 1: AcayFlower afp1 (.afplugin) or auto-converted idj-plugins (.idjplugin).
+	if ext == ".afplugin" || ext == ".idjplugin" || isSingleAFPPackage(raw) {
+		pkg, err := ParseAFP(raw)
+		if err != nil {
+			return Manifest{}, err
+		}
+		if author != "" && pkg.Manifest.Author == "" {
+			pkg.Manifest.Author = author
+		}
+		rt, err := NewAFPRuntime(pkg.Code)
+		if err != nil {
+			return Manifest{}, err
+		}
+		if len(pkg.Manifest.Capabilities) == 0 {
+			pkg.Manifest.Capabilities = rt.Capabilities()
+		}
+		// Always persist normalized afp1 .afplugin JSON.
+		outBytes, err := json.Marshal(pkg)
+		if err != nil {
+			return Manifest{}, err
+		}
+		manifest := &Manifest{
+			Protocol:     ProtocolAFP1,
+			ID:           pkg.Manifest.ID,
+			Name:         pkg.Manifest.Name,
+			Version:      pkg.Manifest.Version,
+			Type:         pkg.Manifest.Type,
+			Author:       pkg.Manifest.Author,
+			Category:     pkg.Manifest.Type,
+			Description:  pkg.Manifest.Description,
+			Adult:        pkg.Manifest.Adult,
+			Capabilities: pkg.Manifest.Capabilities,
+			Format:       "afplugin",
+			OriginURL:    originLoc,
+			SHA256:       SHA256Hex(outBytes),
+			Inputs:       pkg.Manifest.Inputs,
+			Enabled:      true,
+		}
+		storedName := manifest.ID + ".afplugin"
+		manifest.File = storedName
+		return m.persistPlugin(manifest, outBytes)
+	}
+
+	// Path 2: Legacy MoeJS (.bar / .mjs / .js / .ts) or raw JS exporting afp1 default object.
 	var manifest *Manifest
 	var script string
 	var err error
@@ -267,23 +345,51 @@ func (m *Manager) installSingle(filename string, raw []byte, originLoc, author, 
 	}
 	manifest.OriginURL = originLoc
 
-	// Validate script compiles and exports required MoeJS media functions before saving!
-	if _, err := NewRuntime(script); err != nil {
-		return Manifest{}, err
+	// Try legacy MoeJS creator/article runtime first; if not MoeJS, check if it's a raw afp1 JS script!
+	if _, legacyErr := NewRuntime(script); legacyErr != nil {
+		if rt, afpErr := NewAFPRuntime(script); afpErr == nil {
+			pkg := &AFPPackage{
+				Protocol: ProtocolAFP1,
+				Manifest: AFPManifest{
+					Protocol:     ProtocolAFP1,
+					ID:           manifest.ID,
+					Name:         manifest.Name,
+					Version:      manifest.Version,
+					Type:         "video",
+					Author:       manifest.Author,
+					Description:  manifest.Description,
+					Capabilities: rt.Capabilities(),
+					OriginFormat: ProtocolAFP1,
+				},
+				Code: script,
+			}
+			outBytes, _ := json.Marshal(pkg)
+			manifest.Protocol = ProtocolAFP1
+			manifest.Format = "afplugin"
+			manifest.Type = "video"
+			manifest.Capabilities = pkg.Manifest.Capabilities
+			manifest.SHA256 = SHA256Hex(outBytes)
+			manifest.File = manifest.ID + ".afplugin"
+			return m.persistPlugin(manifest, outBytes)
+		}
+		return Manifest{}, legacyErr
 	}
 
+	manifest.Protocol = "moejs"
 	storeExt := ".mjs"
 	if manifest.Format == "bar" {
 		storeExt = ".bar"
 	}
-	storedName := manifest.ID + storeExt
-	manifest.File = storedName
+	manifest.File = manifest.ID + storeExt
+	return m.persistPlugin(manifest, raw)
+}
 
+func (m *Manager) persistPlugin(manifest *Manifest, payload []byte) (Manifest, error) {
 	if m.dir != "" {
 		if err := os.MkdirAll(m.dir, 0o700); err != nil {
 			return Manifest{}, err
 		}
-		if err := os.WriteFile(filepath.Join(m.dir, storedName), raw, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(m.dir, manifest.File), payload, 0o600); err != nil {
 			return Manifest{}, err
 		}
 	}
@@ -300,7 +406,7 @@ func (m *Manager) installSingle(filename string, raw []byte, originLoc, author, 
 	if !replaced {
 		m.plugins = append(m.plugins, *manifest)
 	}
-	err = m.saveLocked()
+	err := m.saveLocked()
 	m.mu.Unlock()
 	if err != nil {
 		return Manifest{}, err
@@ -308,8 +414,15 @@ func (m *Manager) installSingle(filename string, raw []byte, originLoc, author, 
 	return *manifest, nil
 }
 
-// Open launches an installed MoeJS plugin against creatorURL and returns a live MediaSource.
-func (m *Manager) Open(ctx context.Context, id, creatorURL string, opts OpenOptions) (*MediaSource, error) {
+// Open launches an installed plugin (afp1 or legacy moejs) and returns a live source.Source.
+// For afp1 plugins, input is an optional search keyword, URL, or creator parameter;
+// for legacy moejs plugins, input is the creator/list page URL.
+func (m *Manager) Open(ctx context.Context, id, input string, opts OpenOptions) (source.Source, error) {
+	return m.OpenWithParams(ctx, id, map[string]string{"input": input}, opts)
+}
+
+// OpenWithParams launches an installed plugin with structured per-input parameter overrides.
+func (m *Manager) OpenWithParams(ctx context.Context, id string, params map[string]string, opts OpenOptions) (source.Source, error) {
 	manifest, ok := m.Get(id)
 	if !ok {
 		return nil, fmt.Errorf("插件 %s 未安装", id)
@@ -317,6 +430,35 @@ func (m *Manager) Open(ctx context.Context, id, creatorURL string, opts OpenOpti
 	raw, err := os.ReadFile(filepath.Join(m.dir, manifest.File))
 	if err != nil {
 		return nil, fmt.Errorf("读取插件文件失败: %w", err)
+	}
+	if manifest.IsAFP1() {
+		pkg, err := ParseAFP(raw)
+		if err != nil {
+			return nil, err
+		}
+		// Copy primary input into default parameter field if supplied cleanly.
+		merged := make(map[string]string, len(params)+2)
+		for k, v := range params {
+			merged[k] = v
+		}
+		if single := strings.TrimSpace(merged["input"]); single != "" && len(pkg.Manifest.Inputs) > 0 {
+			defKey := pkg.Manifest.Inputs[0].Name
+			if merged[defKey] == "" {
+				merged[defKey] = single
+			}
+		}
+		query := strings.TrimSpace(merged["query"])
+		if query == "" {
+			query = strings.TrimSpace(merged["keyword"])
+		}
+		if query == "" && len(pkg.Manifest.Inputs) == 0 {
+			query = strings.TrimSpace(merged["input"])
+		}
+		return OpenAFPMediaSourceWithParams(ctx, pkg, query, merged)
+	}
+	input := strings.TrimSpace(params["input"])
+	if input == "" {
+		input = strings.TrimSpace(params[manifest.DefaultInput().Name])
 	}
 	var script string
 	if manifest.Format == "bar" {
@@ -327,7 +469,7 @@ func (m *Manager) Open(ctx context.Context, id, creatorURL string, opts OpenOpti
 	if err != nil {
 		return nil, err
 	}
-	return OpenMediaSource(ctx, manifest, script, creatorURL, opts)
+	return OpenMediaSource(ctx, manifest, script, input, opts)
 }
 
 func fetchPluginResource(ctx context.Context, rawURL string, _ bool) ([]byte, error) {

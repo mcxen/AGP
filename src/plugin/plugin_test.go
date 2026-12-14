@@ -260,7 +260,7 @@ func TestEndToEndPluginManagerAndLazySource(t *testing.T) {
 	}
 
 	// Expand group p1 lazily -> 1 image + 1 video (poster skipped when video present).
-	expanded, err := src.ExpandGroup(context.Background(), "p1")
+	expanded, err := src.(source.GroupExpander).ExpandGroup(context.Background(), "p1")
 	if err != nil {
 		t.Fatalf("ExpandGroup: %v", err)
 	}

@@ -1,29 +1,36 @@
-# 媒体源与 MoeJS 插件接口
+# 媒体源与 AcayFlower 通用媒体插件协议 (afp1)
 
-## MoeJS 运行时媒体插件（推荐）
+## AcayFlower 通用媒体插件 (`afp1` / `.afplugin`)
 
-AcayFlower 内置纯 Go JS 沙箱（`src/plugin`，全平台零 C 依赖），直接兼容 `moejs-media-plugins` 生态。支持从「媒体源 → MoeJS 媒体插件」或直接拖入窗口安装：
+AcayFlower 内置纯 Go JS 引擎与完整的原生宿主能力（`src/plugin`，全平台零 C 依赖），采用面向视频、短剧、漫画与创作者订阅的通用协议 **`afp1`**（单文件 `.afplugin` JSON 包），同时自动兼容转换 `idj-plugins`（`.idjplugin` / `subscription.json`）以及旧版 MoeJS 创作者插件。
 
-- **MoeJS `.bar` 插件**：解析 `<bar>` 元数据、`<permissions><network origin="..."/>` 域名白名单、`<inputs><input name="creator_url" .../>` 参数表单及 `<script><![CDATA[...]]>`。
-- **独立适配器脚本**（`.mjs` / `.js` / `.ts`）：导出 `parseCreatorPage(html, baseURL)`、`parseArticlePage(html, pageURL)` 与可选 `normalizeGroup(group, page)`。
-- **插件市场索引 / 清单**（`index.json` / `sources.json`）：自动解析相对地址并在存在 `sha256` 字段时校验完整性。
+- **标准能力函数**（`export default { ... }`）：
+  - `home()` → 返回分类列表与推荐/首页媒体流
+  - `category({ id, page })` / `search({ keyword, page })` → 分类与检索流
+  - `detail({ id })` → 返回详情简介、标签、多图/视频混合列表（`media`）或分集列表（`lines` / `episodes` / `chapters`）
+  - `play({ dramaId, episodeId })` → 按需懒解析真实播放流与自定义请求头（内置本地回环 Range + HLS `.m3u8` 重写代理）
+  - `pages({ mangaId, chapterId })` → 返回漫画/套图全页图片列表（播放器底部自动渲染 N 条分段进度横线）
+- **自定义参数 (`manifest.inputs` / `host.settings`)**：
+  - 每个插件均可声明可定制参数（如预置 `cum-st` 创作者插件支持 `creator_url` 默认 `https://cum.st/creators/patreon/6255090` 与 `keyword` 关键词筛选），支持在**首页**、**右侧栏「详情 / 首页」**实时修改参数、刷新与置顶。
+- **内置转换工具**：
+  - `AcayFlower --convert-idj <idj-plugins目录> <afp1输出目录>` 可一键批量转换 `subscription.json` 与 `.idjplugin` 为 `.afplugin`（已预转换 74 个插件至 `plugins/idj-afp1/`）。
 
 加载与播放机制：
-- 支持任意 `http://` / `https://` 站点、跨域名 CDN 媒体与重定向，自带并发控制与退避重试。
-- 文章/帖子按媒体组懒加载（`source.GroupExpander`）：上下切换媒体组，左右切换组内图片与视频（底部自动显示 N 条分段进度横线），远程视频通过本机回环 Range 代理透传 `Referer`。
+- 支持任意 `http://` / `https://` 站点、跨域名 CDN、自定义 `Referer`/Cookie 与重定向；竖屏/横屏/方图等任意比例均按原画面长宽比自动最大化（宽或高触顶不裁剪）。
+- 文章/剧集按组懒加载（`source.GroupExpander`）：上下切换媒体组，左右切换组内图片与视频；右侧栏支持 **「列表 / 详情 / 首页」** 一键切换。
 
-## 插件市场、自定义插件源与上传（兼容 ScriptBoard 协议）
+## 插件市场、自定义插件源与上传
 
-在应用内打开「插件市场与 MCP」弹窗（或 iOS 原生页面）：
-- **插件市场**：内置 `MoeJS 媒体插件库` 与 `ScriptBoard 开放市场`，支持搜索与一键安装/更新。
-- **自定义插件源**：支持添加任意公开 GitHub 仓库（`https://github.com/owner/repo`）、静态 `index.json` / `sources.json` 地址，或自建开放市场网关（实现 `GET /api/market/index`、`GET /api/market/widgets/{id}`、`POST /api/market/publish`）。
-- **上传插件**：支持从已安装插件一键填充或直接粘贴 `.bar` / `.mjs` 源码，通过 `POST /api/market/publish` 免登录发布到目标开放市场网关。
+在应用内打开「插件管理与市场」（或 iOS 原生页面）：
+- **插件市场**：内置 `AcayFlower 通用媒体插件库 (afp1)`、`idj-plugins 上游订阅源` 与 `MoeJS 媒体插件库`，支持按 视频 / 短剧 / 漫画 分类筛选与一键安装。
+- **自定义插件源**：支持添加任意 `afp1` `index.json`、`idj` `subscription.json`、GitHub 仓库（`https://github.com/owner/repo`）或自建开放网关（`GET /api/plugins/index`、`GET /api/plugins/{id}`、`POST /api/plugins/publish`）。
+- **上传插件**：支持从已安装插件一键填充或直接粘贴 `.afplugin` / JS 源码，一键发布到自定义开放插件网关。
 
 ## 内置 MCP 接口（HTTP `/mcp` 与 `--mcp-stdio`）
 
-- **HTTP 模式**：在「插件市场与 MCP → MCP 接口」开启内置 HTTP 服务器（默认 `http://127.0.0.1:19830/mcp`，可选局域网、只读模式与 Bearer 密钥），提供一键复制 Claude Code CLI、HTTP JSON、Stdio JSON 与完整 AI 提示词。
+- **HTTP 模式**：在「插件管理 → MCP 接口」开启内置 HTTP 服务器（默认 `http://127.0.0.1:19830/mcp`，可选局域网、只读模式与 Bearer 密钥），提供一键复制 Claude Code CLI、HTTP JSON、Stdio JSON 与完整 AI 提示词。
 - **Stdio 模式**：使用 `AcayFlower --mcp-stdio` 启动标准 JSON-RPC 2.0 MCP 服务。
-- **工具集**：`plugin_guide`、`plugin_list`、`plugin_get`、`plugin_check`、`plugin_save`、`plugin_install`、`plugin_delete`、`plugin_open`、`market_sources_list`、`market_source_add`、`market_source_remove`、`market_browse`、`market_install`、`market_publish`。
+- **工具集**：`plugin_guide`、`plugin_list`、`plugin_get`、`plugin_check`、`plugin_save`、`plugin_install`、`plugin_convert_idj`、`plugin_delete`、`plugin_open`、`market_sources_list`、`market_source_add`、`market_source_remove`、`market_browse`、`market_install`、`market_publish`。
 
 ## 通过 JSON 接入短剧
 

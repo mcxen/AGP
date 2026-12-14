@@ -92,44 +92,34 @@ func railIcon(cx *core.Scope, tip string, icon func() *core.SVG, active bool, pr
 	return ui.Tooltip{Text: tip, Trigger: btn}
 }
 
-// feedCardRect computes the centered desktop media card geometry, adapting automatically
-// between classic 9:16 vertical feed cards and 16:9 widescreen cinema canvases.
+// feedCardRect computes the centered desktop media card geometry, preserving exact media aspect ratio
+// and maximizing either width or height (top-bottom or left-right) without cropping the original frame.
 func feedCardRect(stage core.Size, aspect float64, focused bool) (w, h core.Points, landscape bool) {
 	landscape = aspect > 1.08
 	if focused || stage.Width <= 0 || stage.Height <= 0 {
 		return stage.Width, stage.Height, landscape
 	}
 	const (
-		topPad       core.Points = 54
-		bottomPad    core.Points = 20
-		sidePad      core.Points = 20
-		stepperSpace core.Points = 52
+		topPad       core.Points = 48
+		bottomPad    core.Points = 12
+		sidePad      core.Points = 12
+		stepperSpace core.Points = 48
 	)
 	availW := max(core.Points(220), stage.Width-sidePad*2-stepperSpace)
 	availH := max(core.Points(240), stage.Height-topPad-bottomPad)
 
-	if landscape {
-		r := max(1.30, min(2.35, aspect))
-		w = availW
-		h = w / core.Points(r)
-		if h > availH {
-			h = availH
-			w = h * core.Points(r)
-		}
-		return w, h, true
-	}
-
 	r := 9.0 / 16.0
 	if aspect > 0 {
-		r = max(0.50, min(0.95, aspect))
+		r = max(0.28, min(3.5, aspect))
 	}
+	// Fit exact aspect ratio into (availW, availH) so at least one axis hits 100% max without cropping.
 	h = availH
 	w = h * core.Points(r)
 	if w > availW {
 		w = availW
 		h = w / core.Points(r)
 	}
-	return w, h, false
+	return w, h, landscape
 }
 
 func pillIcon(cx *core.Scope, tip string, icon func() *core.SVG, selected func() bool, tint func() core.Color, press func()) core.Node {
@@ -362,7 +352,7 @@ func (client *app) desktopLayout() core.Node {
 		stage,
 		core.Show{
 			When: client.queueVisible,
-			Then: func(*core.Scope) core.Node { return client.queueInspector() },
+			Then: func(*core.Scope) core.Node { return client.sideInspector() },
 		},
 	)
 
@@ -505,7 +495,7 @@ func (client *app) mobileLayout() core.Node {
 	})
 
 	queueTab := ui.NavPage(client.cx, nsbase.NavPage{
-		Title:            "播放列表",
+		Title:            "侧栏内容",
 		HeaderLargeTitle: client.cx.Env().OS() == core.OSIOS && !client.cx.Env().Simulated(),
 		Children: []core.Node{
 			core.View{
@@ -514,15 +504,21 @@ func (client *app) mobileLayout() core.Node {
 					Gap:     8,
 				}),
 				Children: []core.Node{
-					ui.Input{
-						Placeholder: "筛选当前列表…",
-						Value:       client.searchSig.Get,
-						OnChange: func(v string) {
-							client.searchSig.Set(v)
-							client.rebuild()
-						},
-					},
-					client.virtualQueueList(&client.queueRef),
+					appSegmented(client.cx, "侧栏内容切换", []ui.Option[int]{
+						{Value: 0, Label: "列表"},
+						{Value: 1, Label: "详情"},
+						{Value: 2, Label: "首页"},
+					}, client.inspectorTabSig.Get, client.inspectorTabSig.Set, true, true),
+					core.Dynamic(func(*core.Scope) core.Node {
+						switch client.inspectorTabSig.Get() {
+						case 1:
+							return client.inspectorDetailTab()
+						case 2:
+							return client.inspectorHomeTab()
+						default:
+							return client.inspectorPlaylistTab()
+						}
+					}),
 				},
 			},
 		},
@@ -854,9 +850,11 @@ func (client *app) sidebar() core.Node {
 	navButtons := core.Dynamic(func(*core.Scope) core.Node {
 		isGrid := client.gridMode.Get()
 		filter := client.filterSig.Get()
+		atHome := client.store == nil && !isGrid && filter == ""
 		return box(
 			core.Style{AlignItems: core.AlignCenter, Gap: 6},
-			railIcon(client.cx, "推荐刷播  G", lucide.Play, !isGrid && filter == "", func() {
+			railIcon(client.cx, "首页与订阅管理", lucide.House, atHome, client.goHome),
+			railIcon(client.cx, "推荐刷播  G", lucide.Play, !atHome && !isGrid && filter == "", func() {
 				if filter != "" {
 					client.filterSig.Set("")
 					client.rebuild()
@@ -910,7 +908,7 @@ func (client *app) sidebar() core.Node {
 				ui.MenuSeparator{},
 				ui.MenuItem{Text: "连接 SMB 服务器…", Icon: lucide.HardDrive, OnSelect: func() { client.show("smb") }},
 				ui.MenuItem{Text: "短剧目录订阅 / JSON…", Icon: lucide.Clapperboard, OnSelect: func() { client.show("drama") }},
-				ui.MenuItem{Text: "MoeJS 媒体插件 (.bar / .mjs)…", Icon: lucide.Sparkles, OnSelect: func() { client.show("plugins") }},
+				ui.MenuItem{Text: "通用媒体插件与市场 (.afplugin / .idjplugin)…", Icon: lucide.Sparkles, OnSelect: func() { client.show("plugins") }},
 			},
 		},
 	}
@@ -926,9 +924,9 @@ func (client *app) sidebar() core.Node {
 	pluginsBtn := core.Dynamic(func(*core.Scope) core.Node {
 		_ = client.pluginRev.Get()
 		count := len(client.plugins.List())
-		tip := "MoeJS 插件管理（支持 .bar / .mjs / index.json）"
+		tip := "通用媒体插件与市场 (.afplugin / .idjplugin / .mjs)"
 		if count > 0 {
-			tip = fmt.Sprintf("MoeJS 插件（已安装 %d 个）", count)
+			tip = fmt.Sprintf("媒体插件（已安装 %d 个）", count)
 		}
 		return railIcon(client.cx, tip, lucide.Sparkles, client.panelSig.Get() == "plugins", func() {
 			client.show("plugins")
@@ -2021,31 +2019,29 @@ func (client *app) centerOverlay() core.Node {
 	}
 }
 
-// emptyState renders the clean welcome card when no media is loaded or current filter is empty.
+// emptyState renders the clean Home Management hub when store == nil, or an informative state when filtered empty.
 func (client *app) emptyState() core.Node {
 	colors := ui.ColorsOf(client.cx)
 	return core.Dynamic(func(*core.Scope) core.Node {
 		_ = client.listRev.Get()
 		_ = client.rowSig.Get()
+		_ = client.sourceRev.Get()
 		if client.selected().ID != "" {
 			return nil
 		}
+		if client.store == nil {
+			return client.homeWelcomeView()
+		}
 		filter := client.filterSig.Get()
 		query := strings.TrimSpace(client.searchSig.Get())
-		heading := "AcayFlower"
-		sub := "拖入文件夹、媒体文件，或 .bar / .mjs / index.json 插件即刻开始刷播"
-		if mobile.IsAvailable(client.cx) {
-			sub = "从本地文件、系统相册、SMB 或 MoeJS 插件导入媒体"
-		}
-		if client.store != nil && query != "" {
+		heading := "当前目录为空"
+		sub := "可以切换子文件夹、自定义参数或打开其他媒体源"
+		if query != "" {
 			heading = "未找到匹配项"
 			sub = "没有文件名包含「" + query + "」的媒体"
-		} else if client.store != nil && filter != "" {
+		} else if filter != "" {
 			heading = "暂无" + filter + "内容"
 			sub = "切换回「全部」继续浏览当前目录"
-		} else if client.store != nil {
-			heading = "当前目录为空"
-			sub = "可以切换子文件夹或打开其他媒体源"
 		}
 
 		var actions []core.Node
@@ -2130,72 +2126,6 @@ func stamp(value time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", mins, secs)
 }
 
-// queueInspector renders the sleek TikTok Desktop right playlist drawer.
-func (client *app) queueInspector() core.Node {
-	colors := ui.ColorsOf(client.cx)
-	header := core.View{
-		StyleFunc: func() core.Style {
-			headerH, _, _, tbRight := client.headerMetrics()
-			rightPad := core.Points(10)
-			if tbRight > 0 {
-				rightPad = max(10, tbRight)
-			}
-			return core.Style{
-				Direction:  core.Row,
-				AlignItems: core.AlignCenter,
-				Height:     core.Pt(headerH),
-				Padding:    core.Edges{Left: 14, Right: rightPad},
-				Gap:        6,
-			}
-		},
-		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-		Children: []core.Node{
-			title(client.cx, "播放列表", 15, colors.Text),
-			core.Text{
-				Style:     core.Style{FontSize: 12, FontVariant: core.FontTabularNums},
-				StyleFunc: ui.Colored(colors.Muted),
-				ContentFunc: func() string {
-					_ = client.listRev.Get()
-					return fmt.Sprint(len(client.groups))
-				},
-			},
-			box(fill),
-			pillIcon(client.cx, "排序与分组  S", lucide.ListFilter, nil, colors.Muted, func() { client.show("sort") }),
-			pillIcon(client.cx, "收起列表  Q", lucide.X, nil, colors.Muted, client.toggleQueue),
-		},
-	}
-
-	searchBox := box(
-		core.Style{Padding: core.Edges{Top: 4, Bottom: 4, Left: 10, Right: 10}},
-		ui.Input{
-			Placeholder: "筛选当前列表…",
-			Value:       client.searchSig.Get,
-			OnChange: func(v string) {
-				client.searchSig.Set(v)
-				client.rebuild()
-			},
-			Style: core.Style{
-				Height:       core.Pt(32),
-				CornerRadius: 16,
-			},
-		},
-	)
-
-	return core.View{
-		Style: core.Style{
-			Width:   core.Pt(276),
-			Borders: core.Edges{Left: 1},
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Background:   colors.Surface(),
-				BorderColors: core.EdgeColors{Left: colors.Line()},
-			}
-		},
-		Children: []core.Node{header, searchBox, client.virtualQueueList(&client.queueRef)},
-	}
-}
-
 // virtualQueueList uses NSGo's native cell-recycling core.List for O(1) memory and 120fps scrolling on 10,000+ items.
 func (client *app) virtualQueueList(ref *core.Ref) core.Node {
 	colors := ui.ColorsOf(client.cx)
@@ -2267,6 +2197,9 @@ func (client *app) virtualQueueList(ref *core.Ref) core.Node {
 							cover := batch[0]
 							if cover.Kind == source.Image && filepath.IsAbs(cover.URI) {
 								return core.ImageSource{URI: cover.URI}
+							}
+							if cover.Kind == source.Image && cover.Read != nil && cover.URI != "" {
+								return client.thumbs.GetRemote(cover.URI, cover.Read).Get()
 							}
 							if cover.Kind == source.Video && filepath.IsAbs(cover.URI) && client.cx.Env().Desktop() {
 								return client.thumbs.Get(cover.URI).Get()

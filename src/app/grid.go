@@ -290,6 +290,13 @@ func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 			MaxPixels:  440,
 			Source:     core.ImageSource{URI: cover.URI},
 		}
+	} else if !isVideo && cover.Read != nil && cover.URI != "" {
+		sig := client.thumbs.GetRemote(cover.URI, cover.Read)
+		mediaNode = core.Image{
+			Style:      layer(),
+			ResizeMode: core.Cover,
+			SourceFunc: sig.Get,
+		}
 	} else if isVideo && filepath.IsAbs(cover.URI) && client.cx.Env().Desktop() {
 		sig := client.thumbs.Get(cover.URI)
 		mediaNode = core.Image{

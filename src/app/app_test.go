@@ -301,16 +301,33 @@ func TestSystemAppearanceAndNativeMobileShell(t *testing.T) {
 
 func TestFeedCardRectAdaptive(t *testing.T) {
 	stage := core.Size{Width: 1000, Height: 760}
+	const (
+		maxW = 1000.0 - 12.0*2 - 48.0
+		maxH = 760.0 - 48.0 - 12.0
+	)
 
-	pw, ph, pLand := feedCardRect(stage, 9.0/16.0, false)
-	if pLand || pw >= ph {
-		t.Fatalf("portrait card = %.1fx%.1f (land=%v), want vertical card (w < h)", pw, ph, pLand)
+	checkMaxed := func(name string, aspect float64, wantLand bool) {
+		w, h, land := feedCardRect(stage, aspect, false)
+		if land != wantLand {
+			t.Fatalf("%s: land=%v, want %v", name, land, wantLand)
+		}
+		gotAspect := float64(w) / float64(h)
+		if diff := gotAspect - aspect; diff < -0.02 || diff > 0.02 {
+			t.Fatalf("%s: aspect distorted (cropped): got %.3f, want %.3f", name, gotAspect, aspect)
+		}
+		hitW := float64(w) >= maxW-0.5
+		hitH := float64(h) >= maxH-0.5
+		if !hitW && !hitH {
+			t.Fatalf("%s: neither width (%.1f/%.1f) nor height (%.1f/%.1f) reached max", name, w, maxW, h, maxH)
+		}
 	}
 
-	lw, lh, lLand := feedCardRect(stage, 16.0/9.0, false)
-	if !lLand || lw <= lh {
-		t.Fatalf("landscape card = %.1fx%.1f (land=%v), want widescreen card (w > h)", lw, lh, lLand)
-	}
+	checkMaxed("ultra-tall 9:21", 9.0/21.0, false)
+	checkMaxed("portrait 9:16", 9.0/16.0, false)
+	checkMaxed("portrait 3:4", 3.0/4.0, false)
+	checkMaxed("square 1:1", 1.0, false)
+	checkMaxed("landscape 4:3", 4.0/3.0, true)
+	checkMaxed("landscape 16:9", 16.0/9.0, true)
 
 	fw, fh, _ := feedCardRect(stage, 16.0/9.0, true)
 	if fw != stage.Width || fh != stage.Height {
@@ -387,8 +404,8 @@ func TestPluginMarketAndMCPPanel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("addMarketSource: %v", err)
 	}
-	if len(client.marketSources()) != 3 {
-		t.Fatalf("expected 3 market sources (2 default + 1 custom), got %d", len(client.marketSources()))
+	if len(client.marketSources()) != 4 {
+		t.Fatalf("expected 4 market sources (3 default + 1 custom), got %d", len(client.marketSources()))
 	}
 
 	// Switch to Upload tab and MCP tab without crashing.
@@ -400,8 +417,20 @@ func TestPluginMarketAndMCPPanel(t *testing.T) {
 	if err := client.removeMarketSource(added.ID); err != nil {
 		t.Fatalf("removeMarketSource: %v", err)
 	}
-	if len(client.marketSources()) != 2 {
-		t.Fatalf("expected 2 market sources after removal, got %d", len(client.marketSources()))
+	if len(client.marketSources()) != 3 {
+		t.Fatalf("expected 3 market sources after removal, got %d", len(client.marketSources()))
+	}
+
+	// Verify right side inspector tabs (列表 / 详情 / 首页) & default cum.st Home pin mount cleanly.
+	if len(client.prefs.HomePins) == 0 || client.prefs.HomePins[0].Target != "cum-st" {
+		t.Fatalf("expected default cum-st pin on Home, got %+v", client.prefs.HomePins)
+	}
+	testApp.Post(func() { client.inspectorTabSig.Set(1) })
+	testApp.Settle()
+	testApp.Post(func() { client.inspectorTabSig.Set(2) })
+	testApp.Settle()
+	if testApp.FindMounted("id:side-inspector") == nil {
+		t.Fatal("expected mounted side-inspector on desktop")
 	}
 }
 

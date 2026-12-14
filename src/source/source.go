@@ -23,8 +23,11 @@ const (
 type Item struct {
 	ID, Name, URI   string
 	Kind            Kind
-	Group           string // Optional explicit media group ID (e.g. MoeJS article/post group).
-	Lazy            bool   // True when this item is a lazy group cover awaiting GroupExpander.
+	Group           string   // Optional explicit media group ID (e.g. post/drama group).
+	Lazy            bool     // True when this item is a lazy group cover awaiting GroupExpander.
+	Desc            string   // Optional post caption / description shown in inspector sidebar.
+	Author          string   // Optional creator / author label.
+	Tags            []string // Optional tags / badges.
 	Size            int64
 	Modified, Taken time.Time
 	Read            func(context.Context) ([]byte, error)

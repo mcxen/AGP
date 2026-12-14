@@ -53,12 +53,14 @@ type app struct {
 	rowSig      *core.Signal[int]
 	colSig      *core.Signal[int]
 	listRev      *core.Signal[int]
-	sourceRev    *core.Signal[int]
-	pluginRev    *core.Signal[int]
-	marketRev    *core.Signal[int]
-	mcpRev       *core.Signal[int]
-	pluginTabSig *core.Signal[int]
-	favRev       *core.Signal[int]
+	sourceRev       *core.Signal[int]
+	pluginRev       *core.Signal[int]
+	marketRev       *core.Signal[int]
+	mcpRev          *core.Signal[int]
+	homeRev         *core.Signal[int]
+	pluginTabSig    *core.Signal[int]
+	inspectorTabSig *core.Signal[int]
+	favRev          *core.Signal[int]
 	panelSig    *core.Signal[string]
 	filterSig   *core.Signal[string]
 	searchSig   *core.Signal[string]
@@ -110,6 +112,7 @@ type app struct {
 	subscription        string
 	pluginInstallInput  string
 	pluginCreatorInputs map[string]string
+	pluginParamDrafts   map[string]map[string]string
 	expandingGroups     map[string]bool
 	market              marketState
 	mcp                 mcpRunner
@@ -140,9 +143,23 @@ func WindowOptions() []nsgo.Option {
 }
 
 func Run() {
-	for _, arg := range os.Args[1:] {
-		if arg == "--mcp-stdio" {
+	args := os.Args[1:]
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--mcp-stdio" {
 			RunMCPStdio()
+			return
+		}
+		if args[i] == "--convert-idj" {
+			if i+2 >= len(args) {
+				fmt.Fprintln(os.Stderr, "用法: --convert-idj <idj-plugins目录> <afp1输出目录>")
+				os.Exit(2)
+			}
+			idx, err := plugin.ConvertIDJRepo(args[i+1], args[i+2])
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "转换失败: %v\n", err)
+				os.Exit(1)
+			}
+			fmt.Printf("成功转换 %d 个插件到 %s\n", len(idx.Plugins), args[i+2])
 			return
 		}
 	}
@@ -222,7 +239,9 @@ func newApp(cx *core.Scope, config string) *app {
 		pluginRev:           core.NewSignal(cx, 0),
 		marketRev:           core.NewSignal(cx, 0),
 		mcpRev:              core.NewSignal(cx, 0),
+		homeRev:             core.NewSignal(cx, 0),
 		pluginTabSig:        core.NewSignal(cx, 0),
+		inspectorTabSig:     core.NewSignal(cx, 0),
 		favRev:              core.NewSignal(cx, 0),
 		panelSig:    core.NewSignal(cx, ""),
 		filterSig:   core.NewSignal(cx, ""),
@@ -249,8 +268,10 @@ func newApp(cx *core.Scope, config string) *app {
 		exifCache:           make(map[string]time.Time),
 		aspectCache:         make(map[string]float64),
 		pluginCreatorInputs: make(map[string]string),
+		pluginParamDrafts:   make(map[string]map[string]string),
 		expandingGroups:     make(map[string]bool),
 	}
+	_ = client.plugins.EnsureBuiltins()
 
 	client.thumbs.onAspect = func(path string, w, h int) {
 		r := clampAspect(float64(h) / float64(w))
@@ -466,11 +487,15 @@ func (client *app) openPath(name string) {
 	if info, err := os.Stat(name); err == nil && !info.IsDir() {
 		ext := strings.ToLower(filepath.Ext(name))
 		switch ext {
-		case ".bar", ".mjs", ".js", ".ts":
+		case ".afplugin", ".idjplugin", ".bar", ".mjs", ".js", ".ts":
 			client.installPluginLocation(name)
 			return
 		case ".json":
 			if data, err := os.ReadFile(name); err == nil {
+				if _, pErr := plugin.ParseAFP(data); pErr == nil {
+					client.installPluginLocation(name)
+					return
+				}
 				if _, pErr := plugin.ParseIndex(data, name); pErr == nil {
 					client.installPluginLocation(name)
 					return
@@ -1588,8 +1613,8 @@ func (client *app) installPluginLocation(raw string) {
 
 func (client *app) pickPluginFile() {
 	client.cx.PickFiles(core.PickFilesOptions{
-		Title: "选择 MoeJS 插件 (.bar / .mjs / .ts / index.json)",
-		Types: []string{".bar", ".mjs", ".js", ".ts", ".json"},
+		Title: "选择媒体插件 (.afplugin / .idjplugin / .bar / .mjs / .json)",
+		Types: []string{".afplugin", ".idjplugin", ".bar", ".mjs", ".js", ".ts", ".json"},
 	}, func(files []core.File, err error) {
 		if err != nil {
 			client.toast(ui.ToastError, "选择插件失败", err.Error())
@@ -1602,10 +1627,131 @@ func (client *app) pickPluginFile() {
 	})
 }
 
-func (client *app) openPlugin(id, creatorURL string) {
+func (client *app) bumpHome() {
+	client.homeRev.Update(func(v int) int { return v + 1 })
+}
+
+func (client *app) paramsForPlugin(id string) map[string]string {
+	m, _ := client.plugins.Get(id)
+	out := map[string]string{}
+	for _, in := range m.Inputs {
+		if in.Default != "" {
+			out[in.Name] = in.Default
+		}
+	}
+	for k, v := range client.prefs.PluginParams[id] {
+		out[k] = v
+	}
+	for k, v := range client.pluginParamDrafts[id] {
+		out[k] = v
+	}
+	return out
+}
+
+func (client *app) setPluginParamDraft(id, key, val string) {
+	if client.pluginParamDrafts[id] == nil {
+		client.pluginParamDrafts[id] = map[string]string{}
+	}
+	client.pluginParamDrafts[id][key] = val
+}
+
+func (client *app) openPlugin(id, input string) {
+	params := client.paramsForPlugin(id)
+	if strings.TrimSpace(input) != "" {
+		params["input"] = strings.TrimSpace(input)
+		if m, ok := client.plugins.Get(id); ok && len(m.Inputs) > 0 {
+			params[m.Inputs[0].Name] = strings.TrimSpace(input)
+		}
+	}
+	client.openPluginWithParams(id, params)
+}
+
+func (client *app) openPluginWithParams(id string, params map[string]string) {
+	copied := make(map[string]string, len(params))
+	for k, v := range params {
+		copied[k] = strings.TrimSpace(v)
+	}
+	client.prefs.PluginParams[id] = copied
+	client.persist()
 	client.connect(func(ctx context.Context) (source.Source, error) {
-		return client.plugins.Open(ctx, id, creatorURL, plugin.OpenOptions{})
+		return client.plugins.OpenWithParams(ctx, id, copied, plugin.OpenOptions{})
 	})
+}
+
+func (client *app) pinHomePlugin(id string, params map[string]string) {
+	m, ok := client.plugins.Get(id)
+	if !ok {
+		return
+	}
+	titleText := m.Name
+	sub := m.Description
+	if id == plugin.BuiltinCumPluginID {
+		titleText = plugin.DefaultCumCreatorTitle(params["creator_url"])
+		sub = params["creator_url"]
+		if sub == "" {
+			sub = plugin.DefaultCumCreatorURL
+		}
+	} else if len(m.Inputs) > 0 && params[m.Inputs[0].Name] != "" {
+		sub = params[m.Inputs[0].Name]
+	}
+	pinID := fmt.Sprintf("pin-%s-%d", id, time.Now().UnixNano()%100000)
+	// Avoid duplicating identical pin target+sub.
+	for i := range client.prefs.HomePins {
+		if client.prefs.HomePins[i].Kind == "plugin" && client.prefs.HomePins[i].Target == id && client.prefs.HomePins[i].Sub == sub {
+			client.prefs.HomePins[i].Title = titleText
+			client.prefs.HomePins[i].Params = params
+			client.persist()
+			client.bumpHome()
+			client.toast(ui.ToastSuccess, "已更新首页订阅", titleText)
+			return
+		}
+	}
+	client.prefs.HomePins = append([]HomePin{{
+		ID:     pinID,
+		Kind:   "plugin",
+		Title:  titleText,
+		Sub:    sub,
+		Target: id,
+		Params: params,
+	}}, client.prefs.HomePins...)
+	client.persist()
+	client.bumpHome()
+	client.toast(ui.ToastSuccess, "已添加到首页", titleText)
+}
+
+func (client *app) removeHomePin(pinID string) {
+	client.prefs.HomePins = slices.DeleteFunc(client.prefs.HomePins, func(p HomePin) bool { return p.ID == pinID })
+	client.persist()
+	client.bumpHome()
+}
+
+func (client *app) openHomePin(pin HomePin) {
+	switch pin.Kind {
+	case "local":
+		client.openPath(pin.Target)
+	default:
+		client.openPluginWithParams(pin.Target, pin.Params)
+	}
+}
+
+func (client *app) goHome() {
+	if client.scanCancel != nil {
+		client.scanCancel()
+	}
+	client.saveResume()
+	client.endHoldBoost()
+	client.focus.Set(false)
+	client.gridMode.Set(false)
+	client.engine.clear()
+	client.store = nil
+	client.dir = "."
+	client.folders = nil
+	client.items = nil
+	client.groups = nil
+	client.pos = cursor{}
+	client.bumpList()
+	client.bumpSource()
+	client.bumpHome()
 }
 
 func (client *app) removePlugin(id string) {
@@ -1663,5 +1809,6 @@ func (client *app) libraryVisible() bool {
 }
 func (client *app) queueVisible() bool {
 	_ = client.listRev.Get()
-	return !client.narrow() && !client.gridMode.Get() && !client.hideQueue.Get() && len(client.items) > 0
+	_ = client.inspectorTabSig.Get()
+	return !client.narrow() && !client.gridMode.Get() && !client.hideQueue.Get()
 }
