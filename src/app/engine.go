@@ -312,7 +312,7 @@ func (eng *engine) switchTo(key string, item source.Item) {
 		if serial != eng.serial {
 			return
 		}
-		eng.cx.AfterFunc(20*time.Millisecond, func() {
+		after(eng.cx, 20*time.Millisecond, func() {
 			if serial == eng.serial {
 				eng.load(key, item, eng.prevKey)
 			}

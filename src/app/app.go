@@ -636,6 +636,16 @@ func (client *app) toast(kind ui.ToastType, titleText, desc string) {
 	})
 }
 
+// after arms a timer owned by cx itself rather than whatever transient
+// core.Dynamic/core.Show scope happens to be dispatching the current event.
+func after(cx *core.Scope, d time.Duration, fn func()) func() bool {
+	var stop func() bool
+	cx.Run(func() {
+		stop = cx.AfterFunc(d, fn)
+	})
+	return stop
+}
+
 func (client *app) flashHUD(icon *core.SVG, label string, tone hudTone) {
 	if client.hudCancel != nil {
 		client.hudCancel()
@@ -643,7 +653,7 @@ func (client *app) flashHUD(icon *core.SVG, label string, tone hudTone) {
 	client.hudSeq++
 	seq := client.hudSeq
 	client.hudSig.Set(hudBadge{icon: icon, label: label, tone: tone, seq: seq})
-	client.hudCancel = client.cx.AfterFunc(720*time.Millisecond, func() {
+	client.hudCancel = after(client.cx, 720*time.Millisecond, func() {
 		if client.hudSeq == seq {
 			client.hudSig.Set(hudBadge{})
 		}
@@ -690,7 +700,7 @@ func (client *app) persist() {
 	if client.saveLater != nil {
 		client.saveLater()
 	}
-	client.saveLater = client.cx.AfterFunc(450*time.Millisecond, func() {
+	client.saveLater = after(client.cx, 450*time.Millisecond, func() {
 		if err := client.prefs.save(client.config); err != nil {
 			client.toast(ui.ToastError, "保存设置失败", err.Error())
 		}
@@ -1275,7 +1285,7 @@ func (client *app) scheduleHideHUD() {
 	if item.ID == "" || item.Kind != source.Video || client.engine.paused.GetUntracked() {
 		return
 	}
-	client.hudHideCancel = client.cx.AfterFunc(2600*time.Millisecond, func() {
+	client.hudHideCancel = after(client.cx, 2600*time.Millisecond, func() {
 		if client.hudHovering || !client.autoHide.GetUntracked() || client.panelSig.GetUntracked() != "" || client.boostSig.GetUntracked() > 0 {
 			return
 		}
@@ -1306,7 +1316,7 @@ func (client *app) beginHoldBoost() {
 		client.holdCancel()
 	}
 	client.boostConsumed = false
-	client.holdCancel = client.cx.AfterFunc(300*time.Millisecond, func() {
+	client.holdCancel = after(client.cx, 300*time.Millisecond, func() {
 		if client.selected().Kind != source.Video || client.engine.paused.GetUntracked() {
 			return
 		}
@@ -1408,7 +1418,7 @@ func (client *app) setSleepTimer(minutes int, afterCurrent bool) {
 			return
 		}
 		client.sleepText.Set(stamp(rem))
-		client.sleepCancel = client.cx.AfterFunc(time.Second, tick)
+		client.sleepCancel = after(client.cx, time.Second, tick)
 	}
 	tick()
 }
@@ -1592,7 +1602,7 @@ func (client *app) presented() {
 
 	client.recordProgress(item)
 	serial := client.engine.serial
-	client.cx.AfterFunc(80*time.Millisecond, func() {
+	after(client.cx, 80*time.Millisecond, func() {
 		if serial != client.engine.serial {
 			return
 		}

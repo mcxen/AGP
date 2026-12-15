@@ -63,7 +63,7 @@ jobs:
   build-apple:
     name: Build macOS (arm64/x64) & iOS/iPadOS (Universal IPA)
     needs: test
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -101,7 +101,7 @@ jobs:
   build-windows-linux:
     name: Build Windows (x64/arm64) & Linux (x64)
     needs: test
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 

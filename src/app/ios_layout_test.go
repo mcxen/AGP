@@ -397,3 +397,44 @@ func TestIOSLayoutAllTabsAndScreens(t *testing.T) {
 		})
 	}
 }
+
+func TestFlashHUDClearsAfterDynamicActionRailRebuild(t *testing.T) {
+	client, win := startIOSApp(t, 390, 844, 59, 34)
+	imgData := navigationImage(t)
+	read := func(context.Context) ([]byte, error) { return imgData, nil }
+	win.Post(func() {
+		client.items = []source.Item{
+			{ID: "p1.png", Name: "Groupe.png", Kind: source.Image, Read: read},
+		}
+		client.groups = []group{client.items}
+		client.pos = cursor{Row: 0, Column: 0}
+		client.rowSig.Set(0)
+		client.colSig.Set(0)
+		client.listRev.Update(func(v int) int { return v + 1 })
+	})
+	win.Settle()
+
+	// Press fit button inside tiktokActionRail's core.Dynamic (triggers fitCover rebuild).
+	win.Press("role:button 完整画面 · 点击充满画布  C")
+	win.Settle()
+	if !win.Exists("text:充满画布") {
+		t.Fatal("expected 充满画布 HUD badge after tapping fit button")
+	}
+	win.Advance(800 * time.Millisecond)
+	win.Settle()
+	if win.Exists("text:充满画布") || client.hudSig.GetUntracked().seq != 0 {
+		t.Fatalf("充满画布 HUD badge stayed stuck after 800ms: %+v", client.hudSig.GetUntracked())
+	}
+
+	// Toggle back to 完整画面 and verify it also clears cleanly.
+	win.Press("role:button 已充满画布 · 点击恢复完整画面  C")
+	win.Settle()
+	if !win.Exists("text:完整画面") {
+		t.Fatal("expected 完整画面 HUD badge after toggling fit back")
+	}
+	win.Advance(800 * time.Millisecond)
+	win.Settle()
+	if win.Exists("text:完整画面") || client.hudSig.GetUntracked().seq != 0 {
+		t.Fatalf("完整画面 HUD badge stayed stuck after 800ms: %+v", client.hudSig.GetUntracked())
+	}
+}
