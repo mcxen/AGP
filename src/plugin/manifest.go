@@ -26,11 +26,11 @@ type InputSpec struct {
 
 // Manifest holds metadata, capabilities, and storage info for an installed media plugin (afp1 or legacy moejs).
 type Manifest struct {
-	Protocol     string      `json:"protocol,omitempty"`     // "afp1" (universal) or "moejs" (legacy)
+	Protocol     string      `json:"protocol,omitempty"` // "afp1" (universal) or "moejs" (legacy)
 	ID           string      `json:"id"`
 	Name         string      `json:"name"`
 	Version      string      `json:"version,omitempty"`
-	Type         string      `json:"type,omitempty"`         // "video", "shortdrama", "comic", "feed", "music", "novel"
+	Type         string      `json:"type,omitempty"`
 	Author       string      `json:"author,omitempty"`
 	Category     string      `json:"category,omitempty"`
 	Icon         string      `json:"icon,omitempty"`
@@ -287,6 +287,8 @@ func ParseIndex(data []byte, baseLocation string) ([]IndexEntry, error) {
 			Version     string `json:"version"`
 			Author      string `json:"author"`
 			Description string `json:"description"`
+			Type        string `json:"type"`
+			Category    string `json:"category"`
 			File        string `json:"file"`
 			SHA256      string `json:"sha256"`
 		} `json:"widgets"`
@@ -303,6 +305,9 @@ func ParseIndex(data []byte, baseLocation string) ([]IndexEntry, error) {
 
 	var out []IndexEntry
 	for _, p := range raw.Plugins {
+		if MediaType(p.Type, "") == "" {
+			continue
+		}
 		ref := strings.TrimSpace(p.File)
 		if ref == "" {
 			ref = strings.TrimSpace(p.Manifest)
@@ -329,6 +334,9 @@ func ParseIndex(data []byte, baseLocation string) ([]IndexEntry, error) {
 		return out, nil
 	}
 	for _, w := range raw.Widgets {
+		if MediaType(w.Type, w.Category) == "" {
+			continue
+		}
 		if strings.TrimSpace(w.File) == "" {
 			continue
 		}

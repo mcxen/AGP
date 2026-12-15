@@ -558,6 +558,78 @@ func TestPluginMarketAndMCPPanel(t *testing.T) {
 	}
 }
 
+func TestSegmentedTabsAlignment(t *testing.T) {
+	var client *app
+	testApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		client = newApp(cx, filepath.Join(t.TempDir(), "library.json"))
+		client.store = &source.Collection{ID: "temp", Name: "测试目录"}
+		client.hideQueue.Set(false)
+		return client.layout()
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Dark: false}), nsgotest.Size(1280, 800))
+
+	insp := testApp.FindMounted("id:side-inspector")
+	tabs := testApp.FindMounted("label:侧边栏切换")
+	closeBtn := testApp.FindMounted("label:收起侧栏  Q")
+	if insp == nil || tabs == nil || closeBtn == nil {
+		t.Fatalf("missing inspector header controls: insp=%v tabs=%v close=%v", insp, tabs, closeBtn)
+	}
+	ib, tb, cb := insp.Bounds(), tabs.Bounds(), closeBtn.Bounds()
+	if tb.Origin.X < ib.Origin.X || tb.Origin.X+tb.Size.Width >= cb.Origin.X {
+		t.Fatalf("inspector tabs overlap or overflow close button: insp=%+v tabs=%+v close=%+v", ib, tb, cb)
+	}
+	if cb.Origin.X+cb.Size.Width > ib.Origin.X+ib.Size.Width {
+		t.Fatalf("inspector close button overflows inspector: insp=%+v close=%+v", ib, cb)
+	}
+	tabMidY := tb.Origin.Y + tb.Size.Height/2
+	closeMidY := cb.Origin.Y + cb.Size.Height/2
+	if diff := tabMidY - closeMidY; diff < -1.5 || diff > 1.5 {
+		t.Fatalf("inspector tabs vertical center %.1f != close button %.1f", tabMidY, closeMidY)
+	}
+
+	testApp.Post(func() { client.show("sort") })
+	testApp.Settle()
+	enhance := testApp.FindMounted("label:GPU 画质增强")
+	if enhance == nil {
+		t.Fatal("missing GPU 画质增强 segmented control")
+	}
+	if eb := enhance.Bounds(); eb.Size.Height > 36 || eb.Size.Width <= 0 || eb.Size.Width > 260 {
+		t.Fatalf("unexpected GPU 画质增强 bounds: %+v", eb)
+	}
+
+	testApp.Post(func() { client.settingsTab.Set(settingsLibrary) })
+	testApp.Settle()
+	orderDir := testApp.FindMounted("label:顺序方向")
+	if orderDir == nil {
+		t.Fatal("missing 顺序方向 segmented control")
+	}
+	if ob := orderDir.Bounds(); ob.Size.Height > 36 || ob.Size.Width <= 0 || ob.Size.Width > 200 {
+		t.Fatalf("unexpected 顺序方向 bounds: %+v", ob)
+	}
+
+	testApp.Post(func() {
+		client.settingsTab.Set(settingsPlugins)
+		client.pluginTabSig.Set(2)
+	})
+	testApp.Settle()
+	fmtTabs := testApp.FindMounted("label:插件格式")
+	if fmtTabs == nil {
+		t.Fatal("missing 插件格式 segmented control")
+	}
+	if fb := fmtTabs.Bounds(); fb.Size.Height > 36 || fb.Size.Width < 400 {
+		t.Fatalf("expected 插件格式 to stretch cleanly without height distortion: %+v", fb)
+	}
+
+	testApp.Post(func() { client.pluginTabSig.Set(1) })
+	testApp.Settle()
+	catTabs := testApp.FindMounted("label:插件分类筛选")
+	if catTabs == nil {
+		t.Fatal("missing 插件分类筛选 segmented control")
+	}
+	if cb := catTabs.Bounds(); cb.Size.Height > 36 || cb.Size.Width < 400 {
+		t.Fatalf("expected 插件分类筛选 to stretch cleanly without height distortion: %+v", cb)
+	}
+}
+
 func BenchmarkDiffuse(b *testing.B) {
 	src := image.NewRGBA(image.Rect(0, 0, 128, 128))
 	for i := 0; i < len(src.Pix); i += 4 {

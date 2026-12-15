@@ -512,11 +512,6 @@ func (client *app) mobileLayout() core.Node {
 					}
 				},
 				Children: []core.Node{
-					appSegmented(client.cx, "筛选范围", []ui.Option[string]{
-						{Value: "", Label: "全部"},
-						{Value: "收藏", Label: "收藏"},
-						{Value: "历史", Label: "历史"},
-					}, client.filterSig.Get, client.setFilter, true, false),
 					client.sourcesPageSections(),
 				},
 			},
@@ -524,13 +519,13 @@ func (client *app) mobileLayout() core.Node {
 	}, ui.NavHeader{
 		Scroll: sourcesScroll,
 		Trailing: []core.Node{
+			navHeaderAction(lucide.Images, "添加相册", client.album),
 			navHeaderAction(lucide.SlidersHorizontal, "播放与排序设置", func() { client.show("sort") }),
-			navHeaderAction(lucide.Keyboard, "手势指南", func() { client.show("help") }),
 		},
 		Symbols: func() []core.HeaderSymbol {
 			return []core.HeaderSymbol{
+				{Name: "photo.on.rectangle", Label: "添加相册"},
 				{Name: "slider.horizontal.3", Label: "播放与排序设置"},
-				{Name: "questionmark.circle", Label: "手势指南"},
 			}
 		},
 	})
@@ -557,7 +552,15 @@ func (client *app) mobileLayout() core.Node {
 						case 2:
 							return client.inspectorHomeTab()
 						default:
-							return client.inspectorPlaylistTab()
+							return box(
+								fill.Merge(core.Style{Gap: 8}),
+								appSegmented(client.cx, "筛选范围", []ui.Option[string]{
+									{Value: "", Label: "全部"},
+									{Value: "收藏", Label: "收藏"},
+									{Value: "历史", Label: "历史"},
+								}, client.filterSig.Get, client.setFilter, true, true),
+								client.inspectorPlaylistTab(),
+							)
 						}
 					}),
 				},
@@ -2098,13 +2101,15 @@ func (client *app) emptyState() core.Node {
 			})
 		} else if mobile.IsAvailable(client.cx) {
 			actions = append(actions,
-				ui.Button{Text: "打开媒体源", Icon: lucide.FolderOpen, Variant: ui.ButtonPrimary, OnPress: func() { client.show("sources") }},
+				ui.Button{Text: "添加相册", Icon: lucide.Images, Variant: ui.ButtonPrimary, OnPress: client.album},
+				ui.Button{Text: "打开媒体源", Icon: lucide.FolderOpen, Variant: ui.ButtonSecondary, OnPress: func() { client.show("sources") }},
 				ui.Button{Text: "本地短剧", Icon: lucide.Clapperboard, Variant: ui.ButtonSecondary, OnPress: client.pickSeriesRoot},
 			)
 		} else {
 			actions = append(actions,
 				ui.Button{Text: "打开文件夹", Icon: lucide.FolderOpen, Variant: ui.ButtonPrimary, OnPress: client.pickDirectory},
 				ui.Button{Text: "本地短剧", Icon: lucide.Clapperboard, Variant: ui.ButtonSecondary, OnPress: client.pickSeriesRoot},
+				ui.Button{Text: "系统相册", Icon: lucide.Images, Variant: ui.ButtonSecondary, OnPress: client.album},
 			)
 		}
 
@@ -2145,7 +2150,7 @@ func (client *app) emptyState() core.Node {
 				badgeBox,
 				title(client.cx, heading, 22, colors.Text),
 				subText,
-				box(core.Style{Direction: core.Row, Gap: 10, Margin: core.Edges{Top: 6}}, actions...),
+				box(core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 10, Margin: core.Edges{Top: 6}}, actions...),
 			},
 		}
 		return box(layer().Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)}), card)
@@ -2403,7 +2408,7 @@ func (client *app) dialogs() core.Node {
 		TitleFunc: func() string {
 			labels := map[string]string{
 				"sources": "媒体源",
-				"folders": "文件夹",
+				"folders": "切换目录与媒体源",
 				"smb":     "连接 SMB 服务器",
 				"drama":   "短剧目录订阅",
 				"help":    "键盘与手势指南",
@@ -2422,6 +2427,9 @@ func (client *app) dialogs() core.Node {
 			maxW := core.Points(476)
 			if client.panelSig.Get() == "sort" {
 				return client.modalSurfaceStyle(18).Merge(core.Style{Width: core.Pt(620), Gap: 6})
+			}
+			if client.panelSig.Get() == "sources" || client.panelSig.Get() == "folders" {
+				return client.modalSurfaceStyle(18).Merge(core.Style{Width: core.Pt(maxW)})
 			}
 			return client.modalSurfaceStyle(18).Merge(core.Style{
 				MaxWidth: core.Pt(maxW),
@@ -2747,19 +2755,153 @@ func (client *app) playbackSettings() core.Node {
 	return core.View{TestID: "settings-playback", Style: core.Style{Gap: 18}, Children: sections}
 }
 
+func (client *app) openSourceRows(withRemove bool) []core.Node {
+	colors := ui.ColorsOf(client.cx)
+	tints := ui.TintsOf(client.cx)
+	var rows []core.Node
+	opened := make(map[string]bool)
+
+	sourceRow := func(icon func() *core.SVG, name, detail, key string, active bool, open func()) core.Node {
+		row := ui.FormRow{Icon: icon, Title: name, Detail: detail, OnPress: open}
+		var node core.Node = row
+		if withRemove {
+			label := "关闭媒体源"
+			if strings.HasPrefix(key, "local:") {
+				label = "从媒体源和最近记录中移除"
+			} else if strings.HasPrefix(key, "smb:") {
+				label = "断开 SMB 连接"
+			}
+			node = box(
+				core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+				box(fill, row),
+				pillIcon(client.cx, label, lucide.X, nil, colors.Muted, func() {
+					client.removeSource(key)
+				}),
+			)
+		}
+		if !active {
+			return node
+		}
+		return core.View{
+			Style: core.Style{CornerRadius: 10},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: tints.Accent()}
+			},
+			Children: []core.Node{node},
+		}
+	}
+
+	for _, store := range client.sources {
+		opened[store.Key()] = true
+		var detail string
+		if strings.HasPrefix(store.Key(), "local:") {
+			detail = strings.TrimPrefix(store.Key(), "local:")
+		} else if col, ok := store.(*source.Collection); ok && col.ID == "photos" {
+			detail = fmt.Sprintf("%d 张照片", len(col.Entries["."]))
+		}
+		active := client.store == store
+		if active {
+			detail = strings.TrimSpace("当前 · " + detail)
+		}
+		icon := lucide.Folder
+		if store.Key() == "photos" {
+			icon = lucide.Images
+		} else if strings.HasPrefix(store.Key(), "smb:") {
+			icon = lucide.HardDrive
+		} else if strings.HasPrefix(store.Key(), "drama:") {
+			icon = lucide.Radio
+		}
+		rows = append(rows, sourceRow(icon, store.Title(), detail, store.Key(), active, func() {
+			client.scan(store, ".")
+		}))
+	}
+	for _, card := range client.localHomeCards() {
+		if opened[card.SourceKey] {
+			continue
+		}
+		rows = append(rows, sourceRow(lucide.Clock, card.Title, card.Target, card.SourceKey, false, func() {
+			client.openLocalBook(card.Target, card.Last)
+		}))
+	}
+	return rows
+}
+
+func (client *app) sourceQuickTile(icon func() *core.SVG, titleText, detailText string, accent bool, press func()) core.Node {
+	colors := ui.ColorsOf(client.cx)
+	tints := ui.TintsOf(client.cx)
+	return core.View{
+		Role:  core.RoleButton,
+		Label: titleText,
+		Style: core.Style{
+			FlexGrow:     1,
+			FlexShrink:   core.Shrink(1),
+			FlexBasis:    core.Pt(0),
+			MinWidth:     core.Pt(0),
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Padding:      core.Symmetric(10, 11),
+			Gap:          10,
+			CornerRadius: 12,
+			BorderWidth:  1,
+		},
+		StyleFunc: func() core.Style {
+			bg := colors.Inset()
+			border := colors.Line()
+			if accent {
+				bg = tints.Accent()
+				border = colors.Accent()
+			}
+			return core.Style{
+				Background:  bg,
+				BorderColor: border,
+				Hover:       &core.Style{Background: colors.Hover()},
+			}
+		},
+		OnPress: func(core.PressEvent) { press() },
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{
+					Width:          core.Pt(30),
+					Height:         core.Pt(30),
+					CornerRadius:   9,
+					FlexShrink:     core.NoShrink,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+				},
+				StyleFunc: func() core.Style {
+					if accent {
+						return core.Style{Background: colors.Accent()}
+					}
+					return core.Style{Background: colors.Raised()}
+				},
+				Children: []core.Node{
+					ui.Icon(icon, 15, func() core.Color {
+						if accent {
+							return colors.OnAccent()
+						}
+						return colors.Text()
+					}),
+				},
+			},
+			box(
+				fill.Merge(core.Style{MinWidth: core.Pt(0), Gap: 1}),
+				core.Text{Content: titleText, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: core.Style{FontSize: 13, FontWeight: ui.Medium}, StyleFunc: ui.Colored(colors.Text)},
+				core.Text{Content: detailText, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)},
+			),
+		},
+	}
+}
+
 func (client *app) sourcesPageSections() core.Node {
+	colors := ui.ColorsOf(client.cx)
 	return core.Dynamic(func(*core.Scope) core.Node {
 		_ = client.sourceRev.Get()
-		addRows := []core.Node{
-			ui.FormRow{Icon: lucide.Clapperboard, Title: "本地短剧", Detail: "选择根目录，按文件夹分剧", OnPress: client.pickSeriesRoot},
-			ui.FormRow{Icon: lucide.FolderOpen, Title: "打开本地文件夹", OnPress: client.pickDirectory},
-			ui.FormRow{Icon: lucide.Film, Title: "选择视频和图片", OnPress: func() { client.pickFiles(false) }},
-			ui.FormRow{Icon: lucide.Images, Title: "系统相册 · 选择照片", OnPress: client.album},
-			ui.FormRow{Icon: lucide.HardDrive, Title: "连接 SMB 服务器", OnPress: func() { client.show("smb") }},
-			ui.FormRow{Icon: lucide.Clapperboard, Title: "短剧目录订阅与导入", OnPress: func() { client.show("drama") }},
+		var sections []core.Node
+
+		if openRows := client.openSourceRows(true); len(openRows) > 0 {
+			sections = append(sections, ui.FormSection{Title: "已打开与最近（点击切换）", Children: openRows})
 		}
 
-		sections := []core.Node{ui.FormSection{Title: "添加来源", Children: addRows}}
 		if roots := client.seriesRootRows(); len(roots) > 0 {
 			sections = append(sections, ui.FormSection{Title: "本地短剧", Children: roots})
 		}
@@ -2786,49 +2928,36 @@ func (client *app) sourcesPageSections() core.Node {
 				})
 			}
 			if len(browseRows) > 0 {
-				sections = append(sections, ui.FormSection{Title: "子目录 · " + client.folderName(), Children: browseRows})
+				sections = append(sections, ui.FormSection{Title: "当前子目录 · " + client.folderName(), Children: browseRows})
 			}
 		}
 
-		if len(client.sources) > 0 || len(client.prefs.Local) > 0 {
-			var openRows []core.Node
-			opened := make(map[string]bool)
-			sourceRow := func(icon func() *core.SVG, name, detail, key string, open func()) core.Node {
-				label := "关闭媒体源"
-				if strings.HasPrefix(key, "local:") {
-					label = "从媒体源和最近记录中移除"
-				} else if strings.HasPrefix(key, "smb:") {
-					label = "断开 SMB 连接"
-				}
-				return box(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-					box(fill, ui.FormRow{Icon: icon, Title: name, Detail: detail, OnPress: open}),
-					pillIcon(client.cx, label, lucide.X, nil, ui.ColorsOf(client.cx).Muted, func() {
-						client.removeSource(key)
-					}))
-			}
-			for _, store := range client.sources {
-				opened[store.Key()] = true
-				var detail string
-				if strings.HasPrefix(store.Key(), "local:") {
-					detail = strings.TrimPrefix(store.Key(), "local:")
-				}
-				if client.store == store {
-					detail = strings.TrimSpace("当前活动  " + detail)
-				}
-				openRows = append(openRows, sourceRow(lucide.Folder, store.Title(), detail, store.Key(), func() {
-					client.scan(store, ".")
-				}))
-			}
-			for _, card := range client.localHomeCards() {
-				if opened[card.SourceKey] {
-					continue
-				}
-				openRows = append(openRows, sourceRow(lucide.Clock, card.Title, card.Target, card.SourceKey, func() {
-					client.openLocalBook(card.Target, card.Last)
-				}))
-			}
-			sections = append(sections, ui.FormSection{Title: "已打开与最近", Children: openRows})
+		albumTitle := "系统相册"
+		if mobile.IsAvailable(client.cx) {
+			albumTitle = "添加相册"
 		}
+		quickGrid := core.View{
+			Style: core.Style{Gap: 8},
+			Children: []core.Node{
+				ui.Text("添加媒体源", 12, ui.Semibold, colors.Muted),
+				box(
+					core.Style{Direction: core.Row, Gap: 8},
+					client.sourceQuickTile(lucide.FolderOpen, "本地文件夹", "打开目录浏览", false, client.pickDirectory),
+					client.sourceQuickTile(lucide.Clapperboard, "本地短剧", "按文件夹分剧", false, client.pickSeriesRoot),
+				),
+				box(
+					core.Style{Direction: core.Row, Gap: 8},
+					client.sourceQuickTile(lucide.Images, albumTitle, "从系统相册选取", mobile.IsAvailable(client.cx), client.album),
+					client.sourceQuickTile(lucide.Film, "视频与图片", "多选媒体文件", false, func() { client.pickFiles(false) }),
+				),
+				box(
+					core.Style{Direction: core.Row, Gap: 8},
+					client.sourceQuickTile(lucide.HardDrive, "连接 SMB", "局域网共享目录", false, func() { client.show("smb") }),
+					client.sourceQuickTile(lucide.Radio, "短剧订阅 / JSON", "在线片单或导入", false, func() { client.show("drama") }),
+				),
+			},
+		}
+		sections = append(sections, quickGrid)
 
 		return core.View{Style: core.Style{Gap: 14}, Children: sections}
 	})
@@ -2845,8 +2974,14 @@ func (client *app) foldersDialogBody() core.Node {
 	var rows []core.Node
 	rows = append(rows,
 		ui.FormRow{Icon: lucide.RefreshCw, Title: "刷新当前目录", OnPress: func() { client.scan(client.store, client.dir) }},
-		ui.FormRow{Icon: lucide.HardDrive, Title: "切换媒体源", OnPress: func() { client.show("sources") }},
+		ui.FormRow{Icon: lucide.FolderKanban, Title: "管理与添加媒体源…", OnPress: func() { client.show("sources") }},
 	)
+	sections := []core.Node{ui.FormSection{Children: rows}}
+
+	if openRows := client.openSourceRows(false); len(openRows) > 0 {
+		sections = append(sections, ui.FormSection{Title: "快速切换媒体源", Children: openRows})
+	}
+
 	var dirRows []core.Node
 	if client.dir != "." {
 		dirRows = append(dirRows, ui.FormRow{
@@ -2867,9 +3002,8 @@ func (client *app) foldersDialogBody() core.Node {
 			},
 		})
 	}
-	sections := []core.Node{ui.FormSection{Children: rows}}
 	if len(dirRows) > 0 {
-		sections = append(sections, ui.FormSection{Title: "子目录", Children: dirRows})
+		sections = append(sections, ui.FormSection{Title: "当前子目录", Children: dirRows})
 	}
 	if mobile.IsAvailable(client.cx) {
 		return core.View{Style: core.Style{Gap: 12}, Children: sections}

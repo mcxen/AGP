@@ -202,17 +202,14 @@ func (s *MediaSource) ExpandGroup(ctx context.Context, groupID string) ([]source
 
 	var out []source.Item
 	for i, m := range norm.Media {
-		if strings.TrimSpace(m.URL) == "" {
+		kind := mediaKind(m.Type, m.URL)
+		if kind == "" {
 			continue
 		}
 		// Skip redundant poster image entry if an actual video follows immediately in the same post,
 		// keeping clean media items for smooth vertical/horizontal TikTok browsing.
 		if m.Role == "poster" && hasVideo(norm.Media) {
 			continue
-		}
-		kind := source.Image
-		if strings.EqualFold(m.Type, "video") {
-			kind = source.Video
 		}
 		item := source.Item{
 			ID:    fmt.Sprintf("%s/%02d", g.ID, i+1),

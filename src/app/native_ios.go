@@ -19,6 +19,8 @@ type iosSegmented struct {
 	cx     *core.NativeContext
 	view   objc.ID
 	labels string
+	equal  bool
+	sel    int
 }
 
 type iosSpinner struct {
@@ -127,7 +129,7 @@ func newIOSSegmented(cx *core.NativeContext) core.NativeComponent {
 	v := objc.ID(objc.GetClass("UISegmentedControl")).Send(sel("alloc")).Send(sel("initWithItems:"), empty)
 	const valueChanged = uint(1 << 12)
 	v.Send(sel("addTarget:action:forControlEvents:"), iosSegmentTarget, sel("changed:"), valueChanged)
-	seg := &iosSegmented{cx: cx, view: v}
+	seg := &iosSegmented{cx: cx, view: v, sel: -1}
 	iosSegments[v] = seg
 	seg.measure()
 	return seg
@@ -141,7 +143,11 @@ func (s *iosSegmented) measure() {
 	if fit.Width <= 0 {
 		fit.Width = 160
 	}
-	s.cx.SetSize(core.Size{Width: core.Points(fit.Width), Height: core.Points(fit.Height)})
+	w := fit.Width
+	if s.equal {
+		w = 0
+	}
+	s.cx.SetSize(core.Size{Width: core.Points(w), Height: core.Points(fit.Height)})
 }
 
 func (s *iosSegmented) View() any { return s.view }
@@ -150,7 +156,6 @@ func (s *iosSegmented) SetProp(name string, value any) {
 	switch name {
 	case "labels":
 		if joined, ok := value.(string); ok && joined != s.labels {
-			prev := objc.Send[int](s.view, sel("selectedSegmentIndex"))
 			s.labels = joined
 			s.view.Send(sel("removeAllSegments"))
 			parts := strings.Split(joined, "\x00")
@@ -159,19 +164,22 @@ func (s *iosSegmented) SetProp(name string, value any) {
 				s.view.Send(sel("insertSegmentWithTitle:atIndex:animated:"), ns, uint(i), false)
 				ns.Send(sel("release"))
 			}
-			if prev >= 0 && prev < len(parts) {
-				s.view.Send(sel("setSelectedSegmentIndex:"), prev)
+			if s.sel >= 0 && s.sel < len(parts) {
+				s.view.Send(sel("setSelectedSegmentIndex:"), s.sel)
 			}
 			s.measure()
 		}
 	case "selected":
 		if idx, ok := value.(int); ok {
-			if objc.Send[int](s.view, sel("selectedSegmentIndex")) != idx {
+			s.sel = idx
+			count := objc.Send[int](s.view, sel("numberOfSegments"))
+			if idx < count && objc.Send[int](s.view, sel("selectedSegmentIndex")) != idx {
 				s.view.Send(sel("setSelectedSegmentIndex:"), idx)
 			}
 		}
 	case "equal":
 		if eq, ok := value.(bool); ok {
+			s.equal = eq
 			s.view.Send(sel("setApportionsSegmentWidthsByContent:"), !eq)
 			s.measure()
 		}

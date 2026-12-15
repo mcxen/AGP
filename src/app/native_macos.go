@@ -15,9 +15,12 @@ type macSlider struct {
 }
 
 type macSegmented struct {
-	cx     *core.NativeContext
-	view   objc.ID
-	labels string
+	cx      *core.NativeContext
+	view    objc.ID
+	labels  string
+	equal   bool
+	sel     int
+	setSize func(core.Size)
 }
 
 type macSpinner struct {
@@ -63,7 +66,14 @@ func newMacSlider(cx *core.NativeContext) core.NativeComponent {
 	return s
 }
 
+func syncMacViewFrame(v objc.ID) {
+	if superview := v.Send(sel("superview")); superview != 0 {
+		v.Send(sel("setFrame:"), objc.Send[cgRect](superview, sel("bounds")))
+	}
+}
+
 func (s *macSlider) measure() {
+	syncMacViewFrame(s.view)
 	fit := objc.Send[cgSize](s.view, sel("intrinsicContentSize"))
 	if fit.Height <= 0 {
 		fit = objc.Send[cgSize](s.view, sel("fittingSize"))
@@ -75,6 +85,7 @@ func (s *macSlider) measure() {
 func (s *macSlider) View() any { return s.view }
 
 func (s *macSlider) SetProp(name string, value any) {
+	s.view.Send(sel("setAutoresizingMask:"), uint(2))
 	switch name {
 	case "min":
 		if v, ok := value.(float64); ok {
@@ -112,10 +123,18 @@ func (s *macSlider) Close() {
 }
 
 func newMacSegmented(cx *core.NativeContext) core.NativeComponent {
+	var setSize func(core.Size)
+	if cx != nil {
+		setSize = cx.SetSize
+	}
+	return newMacSegmentedWithSizer(cx, setSize)
+}
+
+func newMacSegmentedWithSizer(cx *core.NativeContext, setSize func(core.Size)) *macSegmented {
 	if macSegmentTarget == 0 {
 		c, err := objc.RegisterClass("AcayMacSegmentedTarget", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
 			{Cmd: sel("changed:"), Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
-				if seg := macSegments[sender]; seg != nil {
+				if seg := macSegments[sender]; seg != nil && seg.cx != nil {
 					seg.cx.Emit("change", objc.Send[int](sender, sel("selectedSegment")))
 				}
 			}},
@@ -129,30 +148,43 @@ func newMacSegmented(cx *core.NativeContext) core.NativeComponent {
 	v.Send(sel("setTrackingMode:"), uint(0)) // NSSegmentSwitchTrackingSelectOne
 	v.Send(sel("setTarget:"), macSegmentTarget)
 	v.Send(sel("setAction:"), sel("changed:"))
-	seg := &macSegmented{cx: cx, view: v}
+	seg := &macSegmented{cx: cx, view: v, sel: -1, setSize: setSize}
 	macSegments[v] = seg
 	seg.measure()
 	return seg
 }
 
 func (s *macSegmented) measure() {
-	s.view.Send(sel("sizeToFit"))
-	fit := objc.Send[cgSize](s.view, sel("intrinsicContentSize"))
+	syncMacViewFrame(s.view)
+	fit := objc.Send[cgSize](s.view, sel("fittingSize"))
 	if fit.Width <= 0 || fit.Height <= 0 {
-		fit = objc.Send[cgSize](s.view, sel("fittingSize"))
+		intr := objc.Send[cgSize](s.view, sel("intrinsicContentSize"))
+		if fit.Width <= 0 {
+			fit.Width = intr.Width
+		}
+		if fit.Height <= 0 {
+			fit.Height = intr.Height
+		}
 	}
 	if fit.Height <= 0 {
-		fit.Height = 26
+		fit.Height = 24
 	}
 	if fit.Width <= 0 {
 		fit.Width = 140
 	}
-	s.cx.SetSize(core.Size{Width: core.Points(fit.Width), Height: core.Points(fit.Height)})
+	w := fit.Width
+	if s.equal {
+		w = 0
+	}
+	if s.setSize != nil {
+		s.setSize(core.Size{Width: core.Points(w), Height: core.Points(fit.Height)})
+	}
 }
 
 func (s *macSegmented) View() any { return s.view }
 
 func (s *macSegmented) SetProp(name string, value any) {
+	s.view.Send(sel("setAutoresizingMask:"), uint(2))
 	switch name {
 	case "labels":
 		if joined, ok := value.(string); ok && joined != s.labels {
@@ -164,21 +196,29 @@ func (s *macSegmented) SetProp(name string, value any) {
 				s.view.Send(sel("setLabel:forSegment:"), ns, i)
 				ns.Send(sel("release"))
 			}
+			if s.sel >= 0 && s.sel < len(parts) {
+				s.view.Send(sel("setSelectedSegment:"), s.sel)
+			}
 			s.measure()
 		}
 	case "selected":
 		if idx, ok := value.(int); ok {
-			if objc.Send[int](s.view, sel("selectedSegment")) != idx {
+			s.sel = idx
+			count := objc.Send[int](s.view, sel("segmentCount"))
+			if idx < count && objc.Send[int](s.view, sel("selectedSegment")) != idx {
 				s.view.Send(sel("setSelectedSegment:"), idx)
 			}
 		}
 	case "equal":
-		if eq, ok := value.(bool); ok && objc.Send[bool](s.view, sel("respondsToSelector:"), sel("setSegmentDistribution:")) {
-			dist := 0 // NSSegmentDistributionFit
-			if eq {
-				dist = 1 // NSSegmentDistributionFillEqually
+		if eq, ok := value.(bool); ok {
+			s.equal = eq
+			if objc.Send[bool](s.view, sel("respondsToSelector:"), sel("setSegmentDistribution:")) {
+				dist := 0 // NSSegmentDistributionFit
+				if eq {
+					dist = 2 // NSSegmentDistributionFillEqually
+				}
+				s.view.Send(sel("setSegmentDistribution:"), dist)
 			}
-			s.view.Send(sel("setSegmentDistribution:"), dist)
 			s.measure()
 		}
 	case "size":

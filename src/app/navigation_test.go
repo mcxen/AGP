@@ -256,3 +256,54 @@ func TestCatalogReorderAndLegacyProgress(test *testing.T) {
 		test.Fatal("legacy playback data did not follow the original episode")
 	}
 }
+
+func TestMobileAlbumAddAndSourceSwitching(test *testing.T) {
+	client, window := navigationApp(test, true)
+	data := navigationImage(test)
+
+	window.Post(func() { client.show("sources") })
+	window.WaitFor("text:从系统相册选取", 3*time.Second)
+
+	window.Post(func() {
+		client.addAlbumFiles([]core.PickedFile{
+			{Name: "", Data: data},
+			{Name: "vacation.png", Data: data},
+		})
+	})
+	window.WaitUntil(3*time.Second, func() bool {
+		return client.store != nil && client.store.Key() == "photos" && len(client.items) == 2
+	})
+	if client.items[0].Name != "照片 1.jpg" || client.mobileTab.GetUntracked() != 0 {
+		test.Fatalf("unexpected album state: items=%+v tab=%d", client.items, client.mobileTab.GetUntracked())
+	}
+
+	window.Post(func() {
+		client.addAlbumFiles([]core.PickedFile{{Name: "sunset.png", Data: data}})
+	})
+	window.WaitUntil(3*time.Second, func() bool { return len(client.items) == 3 })
+
+	window.Post(func() { client.show("sources") })
+	window.WaitFor("text:3 张照片", 3*time.Second)
+	openSec := window.FindMounted("text:已打开与最近（点击切换）")
+	addSec := window.FindMounted("text:添加媒体源")
+	if openSec == nil || addSec == nil || openSec.Bounds().Origin.Y > addSec.Bounds().Origin.Y {
+		test.Fatalf("expected opened sources above add grid: open=%v add=%v", openSec, addSec)
+	}
+
+	// Verify desktop quick switcher in folders dialog includes opened sources directly.
+	dClient, dWindow := navigationApp(test, false)
+	s1 := &source.Collection{ID: "one", Name: "SourceOne", Entries: map[string][]source.Item{
+		".": {{ID: "1.png", Name: "1.png", Kind: source.Image, Read: func(context.Context) ([]byte, error) { return data, nil }}},
+	}}
+	s2 := &source.Collection{ID: "two", Name: "SourceTwo", Entries: map[string][]source.Item{
+		".": {{ID: "2.png", Name: "2.png", Kind: source.Image, Read: func(context.Context) ([]byte, error) { return data, nil }}},
+	}}
+	dWindow.Post(func() { dClient.add(s1) })
+	dWindow.WaitUntil(3*time.Second, func() bool { return dClient.store == s1 })
+	dWindow.Post(func() { dClient.add(s2) })
+	dWindow.WaitUntil(3*time.Second, func() bool { return dClient.store == s2 })
+	dWindow.Post(dClient.sourceNavigation)
+	dWindow.WaitFor("role:dialog >> text:快速切换媒体源", 3*time.Second)
+	dWindow.Press("role:dialog >> text:SourceOne")
+	dWindow.WaitUntil(3*time.Second, func() bool { return dClient.store == s1 })
+}

@@ -56,6 +56,9 @@ func OpenAFPMediaSourceWithParams(ctx context.Context, pkg *AFPPackage, query st
 	if pkg == nil {
 		return nil, errors.New("插件包不能为空")
 	}
+	if MediaType(pkg.Manifest.Type, "") == "" {
+		return nil, errMediaType
+	}
 	settings := make(map[string]any, len(pkg.Manifest.Inputs)+len(params))
 	for _, in := range pkg.Manifest.Inputs {
 		if in.Default != "" {
@@ -303,7 +306,8 @@ func (s *AFPMediaSource) ExpandGroup(ctx context.Context, groupID string) ([]sou
 	if len(detail.Media) > 0 {
 		for i, m := range detail.Media {
 			rawURL := strings.TrimSpace(m.URL)
-			if rawURL == "" {
+			kind := mediaKind(m.Type, rawURL)
+			if kind == "" {
 				continue
 			}
 			hdrs := mergeHeaders(detail.CoverHeaders, m.Headers)
@@ -311,7 +315,7 @@ func (s *AFPMediaSource) ExpandGroup(ctx context.Context, groupID string) ([]sou
 			if label == "" {
 				label = fmt.Sprintf("%s · %d/%d", titleBase, i+1, len(detail.Media))
 			}
-			if strings.EqualFold(m.Type, "video") {
+			if kind == source.Video {
 				out = append(out, source.Item{
 					ID:     fmt.Sprintf("%s/m%03d", groupID, i+1),
 					Name:   label,
@@ -394,7 +398,7 @@ func (s *AFPMediaSource) ExpandGroup(ctx context.Context, groupID string) ([]sou
 		}
 	}
 
-	if len(out) == 0 {
+	if len(out) == 0 && len(detail.Media) == 0 {
 		cover := strings.TrimSpace(detail.Cover)
 		hdrs := detail.CoverHeaders
 		if cover == "" {

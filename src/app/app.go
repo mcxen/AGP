@@ -399,6 +399,9 @@ func newApp(cx *core.Scope, config string) *app {
 
 	cx.Cleanup(func() {
 		client.cancelMedia()
+		if client.market.cancel != nil {
+			client.market.cancel()
+		}
 		client.mcp.stop()
 		client.saveResume()
 		if client.scanCancel != nil {
@@ -1915,23 +1918,47 @@ func (client *app) pickDirectory() {
 
 func (client *app) album() {
 	client.show("")
-	client.cx.PickImages(core.PickOptions{Multiple: true, MaxDimension: 2400}, func(files []core.PickedFile) {
-		var items []source.Item
-		for index, file := range files {
-			f := file
-			items = append(items, source.Item{
-				ID:       fmt.Sprintf("%d/%s", index, f.Name),
-				Name:     f.Name,
-				Kind:     source.Image,
-				Size:     int64(len(f.Data)),
-				Modified: f.Modified,
-				Read:     func(context.Context) ([]byte, error) { return f.Data, nil },
-			})
+	client.cx.PickImages(core.PickOptions{Multiple: true, MaxDimension: 2400}, client.addAlbumFiles)
+}
+
+func (client *app) addAlbumFiles(files []core.PickedFile) {
+	if len(files) == 0 {
+		return
+	}
+	var existing []source.Item
+	for _, s := range client.sources {
+		if col, ok := s.(*source.Collection); ok && col.ID == "photos" {
+			existing = append(existing, col.Entries["."]...)
+			break
 		}
-		if len(items) > 0 {
-			client.add(&source.Collection{ID: "photos", Name: "系统相册", Entries: map[string][]source.Item{".": items}})
+	}
+	base := len(existing)
+	var added []source.Item
+	for index, file := range files {
+		f := file
+		name := strings.TrimSpace(f.Name)
+		if name == "" {
+			name = fmt.Sprintf("照片 %d.jpg", base+index+1)
 		}
-	})
+		added = append(added, source.Item{
+			ID:       fmt.Sprintf("%d/%s", base+index, name),
+			Name:     name,
+			Kind:     source.Image,
+			Size:     int64(len(f.Data)),
+			Modified: f.Modified,
+			Read:     func(context.Context) ([]byte, error) { return f.Data, nil },
+		})
+	}
+	if len(added) == 0 {
+		return
+	}
+	items := append(existing, added...)
+	client.add(&source.Collection{ID: "photos", Name: "系统相册", Entries: map[string][]source.Item{".": items}})
+	if base > 0 {
+		client.toast(ui.ToastSuccess, fmt.Sprintf("已追加 %d 张照片", len(added)), fmt.Sprintf("系统相册共 %d 项", len(items)))
+	} else {
+		client.toast(ui.ToastSuccess, fmt.Sprintf("已添加 %d 张相册照片", len(added)), "")
+	}
 }
 
 func (client *app) pickFiles(catalog bool) {
@@ -2239,7 +2266,7 @@ func (client *app) connectSource(feed string, open func(context.Context) (source
 
 func (client *app) navigationTitle() string {
 	if client.shelf != nil {
-		return "返回首页"
+		return client.shelf.root.Name
 	}
 	if _, ok := client.store.(*episodeSource); ok {
 		return "返回剧库 · " + client.store.Title()

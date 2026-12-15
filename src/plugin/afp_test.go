@@ -34,11 +34,14 @@ func TestAllConvertedIDJPluginsCompileInAFPRuntime(t *testing.T) {
 	}
 
 	entries, err := ParseIndex(idxData, indexPath)
-	if err != nil || len(entries) != 74 {
+	if err != nil || len(entries) != 68 {
 		t.Fatalf("ParseIndex(afp1) = %d, err=%v", len(entries), err)
 	}
 
 	for _, e := range entries {
+		if MediaType(e.Type, "") == "" {
+			t.Fatalf("unsupported media type in converted index: %s %s", e.ID, e.Type)
+		}
 		raw, err := os.ReadFile(e.FileURL)
 		if err != nil {
 			t.Fatalf("read %s: %v", e.FileURL, err)

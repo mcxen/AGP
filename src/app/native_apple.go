@@ -30,6 +30,14 @@ type cgSize struct {
 	Height float64
 }
 
+type cgRect struct {
+	_      structs.HostLayout
+	X      float64
+	Y      float64
+	Width  float64
+	Height float64
+}
+
 func nativeOptions() []nsgo.Option {
 	nativeRegistered = true
 	opts := make([]nsgo.Option, 0, len(nativeFactory))

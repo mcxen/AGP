@@ -79,7 +79,9 @@ func (m *Manager) saveLocked() error {
 func (m *Manager) List() []Manifest {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return slices.Clone(m.plugins)
+	return slices.DeleteFunc(slices.Clone(m.plugins), func(entry Manifest) bool {
+		return MediaType(entry.Type, entry.Category) == ""
+	})
 }
 
 // Get returns a single installed plugin manifest by ID.
@@ -87,7 +89,7 @@ func (m *Manager) Get(id string) (Manifest, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, p := range m.plugins {
-		if p.ID == id {
+		if p.ID == id && MediaType(p.Type, p.Category) != "" {
 			return p, true
 		}
 	}
@@ -281,6 +283,9 @@ func (m *Manager) installSingle(filename string, raw []byte, originLoc, author, 
 		if err != nil {
 			return Manifest{}, err
 		}
+		if MediaType(pkg.Manifest.Type, "") == "" {
+			return Manifest{}, errMediaType
+		}
 		if author != "" && pkg.Manifest.Author == "" {
 			pkg.Manifest.Author = author
 		}
@@ -329,6 +334,9 @@ func (m *Manager) installSingle(filename string, raw []byte, originLoc, author, 
 	}
 	if err != nil {
 		return Manifest{}, err
+	}
+	if MediaType(manifest.Type, manifest.Category) == "" {
+		return Manifest{}, errMediaType
 	}
 	if author != "" && manifest.Author == "" {
 		manifest.Author = author

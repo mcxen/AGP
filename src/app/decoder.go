@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo-media/mediafile"
 	"github.com/nsgo-dev/nsgo-media/player"
 	"github.com/nsgo-dev/nsgo/core"
+	xdraw "golang.org/x/image/draw"
 )
 
 type mediaTrack struct {
@@ -177,14 +178,22 @@ func (decoder *decoder) cues() []string {
 }
 
 func poster(name string) *image.RGBA {
-	reader, err := mediafile.OpenVideo(name, mediafile.ReadConfig{MaxWidth: 160})
+	reader, err := mediafile.OpenVideo(name, mediafile.ReadConfig{MaxWidth: 360})
 	if err != nil {
 		return nil
 	}
 	defer reader.Close()
-	frame, _, err := reader.Frame(0)
+	frame, _, err := reader.Frame(min(3*time.Second, reader.Info().Duration/8))
+	if err != nil {
+		frame, _, err = reader.Frame(0)
+	}
 	if err != nil {
 		return nil
+	}
+	if frame.Bounds().Dy() > 480 {
+		preview := image.NewRGBA(image.Rect(0, 0, max(1, frame.Bounds().Dx()*480/frame.Bounds().Dy()), 480))
+		xdraw.ApproxBiLinear.Scale(preview, preview.Bounds(), frame, frame.Bounds(), draw.Src, nil)
+		return preview
 	}
 	preview := image.NewRGBA(frame.Bounds())
 	draw.Draw(preview, preview.Bounds(), frame, frame.Bounds().Min, draw.Src)

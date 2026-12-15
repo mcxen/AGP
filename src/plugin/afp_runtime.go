@@ -104,14 +104,14 @@ type AFPPlayResult struct {
 // PrimaryStream picks the best playable stream URL and its HTTP headers.
 func (p AFPPlayResult) PrimaryStream() (AFPStream, bool) {
 	for _, s := range p.Streams {
-		if strings.TrimSpace(s.URL) != "" {
+		if strings.TrimSpace(s.URL) != "" && !audioOnly(s.URL, s.Format) {
 			if len(s.Headers) == 0 && len(p.Headers) > 0 {
 				s.Headers = p.Headers
 			}
 			return s, true
 		}
 	}
-	if strings.TrimSpace(p.URL) != "" {
+	if strings.TrimSpace(p.URL) != "" && !audioOnly(p.URL, "") {
 		return AFPStream{URL: strings.TrimSpace(p.URL), Headers: p.Headers}, true
 	}
 	return AFPStream{}, false
@@ -154,11 +154,11 @@ type AFPPagesResult struct {
 
 // AFPRuntime executes an AcayFlower afp1 (or converted idj1) plugin inside pure-Go goja.
 type AFPRuntime struct {
-	mu      sync.Mutex
-	vm      *goja.Runtime
-	host    *afpHost
+	mu       sync.Mutex
+	vm       *goja.Runtime
+	host     *afpHost
 	exported *goja.Object
-	timeout time.Duration
+	timeout  time.Duration
 
 	methods map[string]goja.Callable
 }

@@ -24,6 +24,12 @@ import (
 
 // marketState holds live plugin marketplace browsing, custom source inputs, and publish/upload form state.
 type marketState struct {
+	cancel     context.CancelFunc
+	request    uint64
+	sourceURL  string
+	fetched    time.Time
+	showCustom bool
+	limit      int
 	loaded     bool
 	loading    bool
 	err        string
@@ -192,24 +198,54 @@ func (client *app) removeMarketSource(id string) error {
 }
 
 func (client *app) loadMarket(force bool) {
-	if client.market.loading || (client.market.loaded && !force) {
+	src := client.activeMarketSource()
+	same := client.market.sourceURL == src.URL
+	if same && !force && (client.market.loading || client.market.loaded && time.Since(client.market.fetched) < 5*time.Minute) {
 		return
 	}
-	src := client.activeMarketSource()
+	if client.market.cancel != nil {
+		client.market.cancel()
+	}
+	client.market.request++
+	request := client.market.request
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	client.market.cancel = cancel
+	client.market.sourceURL = src.URL
+	client.market.limit = 12
+	if !same {
+		client.market.items = nil
+		client.market.repo = ""
+	}
 	client.market.loading = true
-	client.market.loaded = true
+	client.market.loaded = false
 	client.market.err = ""
 	client.bumpMarket()
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
+		if !same {
+			if cached := client.cache.marketIndex(ctx, src.URL); len(cached.Widgets) > 0 {
+				client.cx.Post(func() {
+					if request == client.market.request && client.market.loading {
+						client.market.items = cached.Widgets
+						client.market.repo = cached.Repo
+						client.bumpMarket()
+					}
+				})
+			}
+		}
 		idx, err := plugin.NewMarketClient(src.URL).List(ctx)
 		client.cx.Post(func() {
+			if request != client.market.request {
+				return
+			}
 			client.market.loading = false
 			if err != nil {
 				client.market.err = err.Error()
 			} else {
+				client.market.loaded = true
+				client.market.fetched = time.Now()
+				client.cache.async(func() { client.cache.saveMarketIndex(src.URL, idx) })
 				client.market.err = ""
 				client.market.repo = idx.Repo
 				client.market.items = idx.Widgets
@@ -719,6 +755,7 @@ func (client *app) pluginMarketTab() core.Node {
 				Style: fill,
 			},
 			pillIcon(client.cx, "刷新市场列表", lucide.RefreshCw, nil, colors.Text, func() { client.loadMarket(true) }),
+			pillIcon(client.cx, "添加自定义插件源", lucide.Plus, nil, colors.Text, func() { client.market.showCustom = !client.market.showCustom; client.bumpMarket() }),
 			core.Show{
 				When: func() bool { return isCustom },
 				Then: func(*core.Scope) core.Node {
@@ -781,6 +818,7 @@ func (client *app) pluginMarketTab() core.Node {
 			DefaultValue: client.market.search,
 			OnChange: func(v string) {
 				client.market.search = v
+				client.market.limit = 12
 				client.bumpMarket()
 			},
 			Style: core.Style{Height: core.Pt(36)},
@@ -790,22 +828,37 @@ func (client *app) pluginMarketTab() core.Node {
 			{Value: "", Label: "全部"},
 			{Value: "video", Label: "视频"},
 			{Value: "shortdrama", Label: "短剧"},
-			{Value: "comic", Label: "漫画"},
+			{Value: "image", Label: "图片/漫画"},
 		}, func() string { return client.market.typeFilter }, func(v string) {
 			client.market.typeFilter = v
+			client.market.limit = 12
 			client.bumpMarket()
 		}, true, true)
 
 		var bodyNodes []core.Node
-		bodyNodes = append(bodyNodes, sourceRow, customAddCard, typeTabs, searchBar)
+		bodyNodes = append(bodyNodes, sourceRow)
+		if client.market.showCustom {
+			bodyNodes = append(bodyNodes, customAddCard)
+		}
+		if len(client.market.items) > 0 {
+			if client.market.err != "" {
+				bodyNodes = append(bodyNodes, ui.Text("更新失败，正在显示上次缓存的市场列表", 12, ui.Medium, colors.Muted))
+			} else if client.market.loading {
+				bodyNodes = append(bodyNodes, ui.Text("已加载缓存，正在更新…", 12, ui.Medium, colors.Muted))
+			}
+			if client.market.search == "" && client.market.typeFilter == "" {
+				bodyNodes = append(bodyNodes, client.marketHighlights(active))
+			}
+		}
+		bodyNodes = append(bodyNodes, typeTabs, searchBar)
 
 		switch {
-		case client.market.loading:
+		case client.market.loading && len(client.market.items) == 0:
 			bodyNodes = append(bodyNodes, core.View{
 				Style:    core.Style{Padding: core.All(24), AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{appSpinner(client.cx, "正在拉取插件市场", false), ui.Text("正在拉取 "+active.Name+"…", 12, ui.Regular, colors.Muted)},
 			})
-		case client.market.err != "":
+		case client.market.err != "" && len(client.market.items) == 0:
 			bodyNodes = append(bodyNodes, core.View{
 				Style: core.Style{Padding: core.All(14), CornerRadius: 12, BorderWidth: 1, Gap: 6},
 				StyleFunc: func() core.Style {
@@ -827,10 +880,7 @@ func (client *app) pluginMarketTab() core.Node {
 			for _, w := range client.market.items {
 				item := w
 				if tf != "" {
-					wt := strings.ToLower(item.Type)
-					if wt == "" {
-						wt = strings.ToLower(item.Category)
-					}
+					wt := plugin.MediaType(item.Type, item.Category)
 					if wt != tf {
 						continue
 					}
@@ -842,6 +892,10 @@ func (client *app) pluginMarketTab() core.Node {
 					}
 				}
 				shown++
+				if shown > max(12, client.market.limit) {
+					bodyNodes = append(bodyNodes, ui.Button{Text: "加载更多", Variant: ui.ButtonSecondary, OnPress: func() { client.market.limit = max(12, client.market.limit) + 12; client.bumpMarket() }})
+					break
+				}
 				btnLabel := "安装"
 				btnVar := ui.ButtonPrimary
 				if installedSet[item.ID] {
@@ -879,7 +933,7 @@ func (client *app) pluginMarketTab() core.Node {
 					Children: []core.Node{
 						box(
 							core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-							ui.Icon(lucide.Sparkles, 15, colors.Accent),
+							client.marketIcon(active, item),
 							title(client.cx, item.Name, 14, colors.Text),
 							box(fill),
 							ui.Button{

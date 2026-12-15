@@ -184,9 +184,7 @@ func (client *app) localMode() {
 func (client *app) sourceNavigation() {
 	if episodes, ok := client.store.(*episodeSource); ok {
 		client.showShelf(episodes.shelf)
-	} else if client.shelf != nil {
-		client.goHome()
-	} else if client.store == nil {
+	} else if client.shelf != nil || client.store == nil {
 		client.show("sources")
 	} else {
 		client.show("folders")

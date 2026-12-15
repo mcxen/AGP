@@ -155,10 +155,16 @@ func (client *app) bookDetails(book shelfBook) core.Node {
 func (client *app) homeWelcomeView() core.Node {
 	colors := ui.ColorsOf(client.cx)
 	available := core.NewSignal(client.cx, core.Points(0))
-	header := box(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Wrap: core.Wrap},
+	albumLabel := "系统相册"
+	if mobile.IsAvailable(client.cx) {
+		albumLabel = "添加相册"
+	}
+	header := box(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
 		title(client.cx, "AcayFlower", 24, colors.Text), box(fill),
+		ui.Button{Text: albumLabel, Icon: lucide.Images, Variant: ui.ButtonSecondary, OnPress: client.album},
 		ui.Button{Text: "本地短剧", Icon: lucide.Clapperboard, Variant: ui.ButtonPrimary, OnPress: client.pickSeriesRoot},
 		ui.Button{Text: "打开文件夹", Icon: lucide.FolderOpen, Variant: ui.ButtonSecondary, OnPress: client.pickDirectory},
+		pillIcon(client.cx, "切换与管理媒体源", lucide.FolderKanban, nil, colors.Muted, func() { client.show("sources") }),
 		pillIcon(client.cx, "设置", lucide.Settings, nil, colors.Muted, func() { client.show("sort") }))
 	rows := core.Dynamic(func(*core.Scope) core.Node {
 		_ = client.homeRev.Get()

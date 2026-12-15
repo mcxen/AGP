@@ -10,10 +10,11 @@ AcayFlower 内置纯 Go JS 引擎与完整的原生宿主能力（`src/plugin`�
   - `detail({ id })` → 返回详情简介、标签、多图/视频混合列表（`media`）或分集列表（`lines` / `episodes` / `chapters`）
   - `play({ dramaId, episodeId })` → 按需懒解析真实播放流与自定义请求头（内置本地回环 Range + HLS `.m3u8` 重写代理）
   - `pages({ mangaId, chapterId })` → 返回漫画/套图全页图片列表（播放器底部自动渲染 N 条分段进度横线）
+- **媒体类型边界**：AcayFlower 仅加载视频/短剧和图片/漫画源；市场条目可提供 `cover` 与 `screenshots` 预览字段，未提供时只显示通用封面占位。
 - **自定义参数 (`manifest.inputs` / `host.settings`)**：
   - 每个插件均可声明可定制参数（如预置 `cum-st` 创作者插件支持 `creator_url` 默认 `https://cum.st/creators/patreon/6255090` 与 `keyword` 关键词筛选），支持在**首页**、**右侧栏「详情 / 首页」**实时修改参数、刷新与置顶。
 - **内置转换工具**：
-  - `AcayFlower --convert-idj <idj-plugins目录> <afp1输出目录>` 可一键批量转换 `subscription.json` 与 `.idjplugin` 为 `.afplugin`（已预转换 74 个插件至 `plugins/idj-afp1/`）。
+  - `AcayFlower --convert-idj <idj-plugins目录> <afp1输出目录>` 可一键批量转换 `subscription.json` 与 `.idjplugin` 为 `.afplugin`（上游 74 个插件中，当前 68 个视频/短剧或图片/漫画插件会进入 AcayFlower）。
 
 加载与播放机制：
 - 支持任意 `http://` / `https://` 站点、跨域名 CDN、自定义 `Referer`/Cookie 与重定向；竖屏/横屏/方图等任意比例均按原画面长宽比自动最大化（宽或高触顶不裁剪）。

@@ -15,19 +15,19 @@ const ProtocolAFP1 = "afp1"
 
 // AFPManifest is the clean, media-focused manifest for AcayFlower's universal plugin protocol (afp1).
 type AFPManifest struct {
-	Protocol     string      `json:"protocol"`               // "afp1"
-	ID           string      `json:"id"`                     // stable reverse-DNS or slug id
-	Name         string      `json:"name"`                   // display name
-	Version      string      `json:"version,omitempty"`      // semver
-	Type         string      `json:"type,omitempty"`         // "video", "shortdrama", "comic", "feed", "music", "novel"
-	Author       string      `json:"author,omitempty"`       // author name
-	Contact      string      `json:"contact,omitempty"`      // author URL/contact
-	Description  string      `json:"description,omitempty"`  // summary
-	Adult        bool        `json:"adult,omitempty"`        // 18+ flag
-	Language     []string    `json:"language,omitempty"`     // e.g. ["zh"]
-	Capabilities []string    `json:"capabilities,omitempty"` // home, category, search, detail, play, pages, feed
-	Entry        string      `json:"entry,omitempty"`        // default "main.js"
-	Inputs       []InputSpec `json:"inputs,omitempty"`       // optional user inputs (e.g. creator_url)
+	Protocol     string      `json:"protocol"`          // "afp1"
+	ID           string      `json:"id"`                // stable reverse-DNS or slug id
+	Name         string      `json:"name"`              // display name
+	Version      string      `json:"version,omitempty"` // semver
+	Type         string      `json:"type,omitempty"`
+	Author       string      `json:"author,omitempty"`        // author name
+	Contact      string      `json:"contact,omitempty"`       // author URL/contact
+	Description  string      `json:"description,omitempty"`   // summary
+	Adult        bool        `json:"adult,omitempty"`         // 18+ flag
+	Language     []string    `json:"language,omitempty"`      // e.g. ["zh"]
+	Capabilities []string    `json:"capabilities,omitempty"`  // home, category, search, detail, play, pages, feed
+	Entry        string      `json:"entry,omitempty"`         // default "main.js"
+	Inputs       []InputSpec `json:"inputs,omitempty"`        // optional user inputs (e.g. creator_url)
 	OriginFormat string      `json:"origin_format,omitempty"` // "afp1", "idj1", "moejs"
 	UpdateURL    string      `json:"update_url,omitempty"`
 }
@@ -66,18 +66,18 @@ type AFPIndex struct {
 // idjPackage matches the .idjplugin JSON structure from my-name-is-alan/idj-plugins.
 type idjPackage struct {
 	Manifest struct {
-		Schema        int    `json:"schema"`
-		ID            string `json:"id"`
-		Name          string `json:"name"`
-		Version       string `json:"version"`
-		Type          string `json:"type"`
-		Adult         bool   `json:"adult"`
-		Entry         string `json:"entry"`
-		Description   string `json:"description"`
-		Language      []string `json:"language"`
-		Capabilities  []string `json:"capabilities"`
-		Author        json.RawMessage `json:"author"`
-		Update        struct {
+		Schema       int             `json:"schema"`
+		ID           string          `json:"id"`
+		Name         string          `json:"name"`
+		Version      string          `json:"version"`
+		Type         string          `json:"type"`
+		Adult        bool            `json:"adult"`
+		Entry        string          `json:"entry"`
+		Description  string          `json:"description"`
+		Language     []string        `json:"language"`
+		Capabilities []string        `json:"capabilities"`
+		Author       json.RawMessage `json:"author"`
+		Update       struct {
 			URL string `json:"url"`
 		} `json:"update"`
 	} `json:"manifest"`
@@ -133,6 +133,9 @@ func ConvertIDJBytes(data []byte) (*AFPPackage, error) {
 		name = id
 	}
 	pType := strings.TrimSpace(raw.Manifest.Type)
+	if MediaType(pType, "") == "" {
+		return nil, errMediaType
+	}
 	if pType == "" {
 		pType = "video"
 	}
@@ -188,6 +191,9 @@ func ParseAFP(data []byte) (*AFPPackage, error) {
 		}
 		pkg.Protocol = ProtocolAFP1
 		pkg.Manifest.Protocol = ProtocolAFP1
+		if MediaType(pkg.Manifest.Type, "") == "" {
+			return nil, errMediaType
+		}
 		if pkg.Manifest.ID == "" {
 			return nil, errors.New(".afplugin 缺少 manifest.id")
 		}

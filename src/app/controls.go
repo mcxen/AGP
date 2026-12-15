@@ -63,7 +63,11 @@ func appSlider(cx *core.Scope, label string, value, minVal, maxVal func() float6
 	}
 }
 
-func appSegmented[T comparable](cx *core.Scope, label string, options []ui.Option[T], value func() T, onChange func(T), equal bool, small bool) core.Node {
+func appSegmented[T comparable](cx *core.Scope, label string, options []ui.Option[T], value func() T, onChange func(T), equal bool, small bool, style ...core.Style) core.Node {
+	var extra core.Style
+	for _, s := range style {
+		extra = extra.Merge(s)
+	}
 	if hasNativeComponent(segmentedComponent) && !cx.Env().Simulated() {
 		labels := make([]string, len(options))
 		for i, o := range options {
@@ -74,10 +78,11 @@ func appSegmented[T comparable](cx *core.Scope, label string, options []ui.Optio
 		if small {
 			sz = "small"
 		}
-		st := core.Style{MinHeight: core.Pt(28), MinWidth: core.Pt(110)}
-		if equal {
-			st.AlignSelf = core.AlignStretch
+		var st core.Style
+		if equal && extra.FlexGrow == 0 && extra.Width == (core.Length{}) {
+			st.Width = core.Pct(100)
 		}
+		st = st.Merge(extra)
 		return core.Native{
 			Component: segmentedComponent,
 			Label:     label,
@@ -129,6 +134,7 @@ func appSegmented[T comparable](cx *core.Scope, label string, options []ui.Optio
 		Value:    value,
 		OnChange: onChange,
 		Options:  options,
+		Style:    extra,
 	}
 }
 

@@ -25,6 +25,7 @@ func (client *app) seriesView(shelf *seriesShelf) core.Node {
 		status = shelf.message
 	}
 	header := box(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
+		pillIcon(client.cx, "返回首页", lucide.House, nil, colors.Muted, client.goHome),
 		box(fill.Merge(core.Style{Gap: 4}),
 			title(client.cx, shelf.root.Name, 22, colors.Text),
 			title(client.cx, status, 12, colors.Muted)),

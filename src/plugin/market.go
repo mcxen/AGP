@@ -51,10 +51,12 @@ func DefaultMarketSources() []MarketSource {
 
 // MarketWidget describes one media plugin entry returned by a plugin marketplace or subscription index.
 type MarketWidget struct {
+	Cover        string   `json:"cover,omitempty"`
+	Screenshots  []string `json:"screenshots,omitempty"`
 	Protocol     string   `json:"protocol,omitempty"` // "afp1" or "moejs"
 	ID           string   `json:"id"`
 	Kind         string   `json:"kind"` // "afplugin", "bar", "js", "mjs", "ts"
-	Type         string   `json:"type,omitempty"`     // "video", "shortdrama", "comic", "music", "novel", "feed"
+	Type         string   `json:"type,omitempty"`
 	Name         string   `json:"name"`
 	Version      string   `json:"version,omitempty"`
 	Author       string   `json:"author,omitempty"`
@@ -219,14 +221,14 @@ func (c *MarketClient) List(ctx context.Context) (MarketIndex, error) {
 
 func decodeMarketIndex(data []byte, baseURL, fallbackRepo string) (MarketIndex, error) {
 	var raw struct {
-		Protocol  string          `json:"protocol"`
-		Version   int             `json:"version"`
-		Name      string          `json:"name"`
-		Repo      string          `json:"repo"`
-		Branch    string          `json:"branch"`
-		UpdatedAt int64           `json:"updated_at"`
-		Plugins   []AFPIndexEntry `json:"plugins"`
-		Widgets   []MarketWidget  `json:"widgets"`
+		Protocol  string         `json:"protocol"`
+		Version   int            `json:"version"`
+		Name      string         `json:"name"`
+		Repo      string         `json:"repo"`
+		Branch    string         `json:"branch"`
+		UpdatedAt int64          `json:"updated_at"`
+		Plugins   []MarketWidget `json:"plugins"`
+		Widgets   []MarketWidget `json:"widgets"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return MarketIndex{}, fmt.Errorf("解析插件市场索引失败: %w", err)
@@ -245,6 +247,11 @@ func decodeMarketIndex(data []byte, baseURL, fallbackRepo string) (MarketIndex, 
 
 	// 1) Native afp1 index.json or idj-plugins subscription.json ("plugins" array).
 	if entries, err := ParseIndex(data, baseURL); err == nil && len(entries) > 0 && (len(raw.Plugins) > 0 || len(raw.Widgets) == 0) {
+		previews := make(map[string]MarketWidget, len(raw.Plugins))
+		for _, entry := range raw.Plugins {
+			entry.resolveArt(baseURL)
+			previews[sanitizeID(entry.ID)] = entry
+		}
 		for _, e := range entries {
 			kind := "afplugin"
 			if e.Format == "bar" {
@@ -254,9 +261,11 @@ func decodeMarketIndex(data []byte, baseURL, fallbackRepo string) (MarketIndex, 
 			}
 			pType := e.Type
 			if pType == "" {
-				pType = "video"
+				pType = "feed"
 			}
 			out.Widgets = append(out.Widgets, MarketWidget{
+				Cover:        previews[e.ID].Cover,
+				Screenshots:  previews[e.ID].Screenshots,
 				Protocol:     e.Protocol,
 				ID:           e.ID,
 				Kind:         kind,
@@ -281,6 +290,7 @@ func decodeMarketIndex(data []byte, baseURL, fallbackRepo string) (MarketIndex, 
 		out.Widgets = raw.Widgets
 		for i := range out.Widgets {
 			w := &out.Widgets[i]
+			w.resolveArt(baseURL)
 			if w.File != "" && w.FileURL == "" {
 				w.FileURL = resolveRelative(baseURL, w.File)
 			}
@@ -299,13 +309,24 @@ func decodeMarketIndex(data []byte, baseURL, fallbackRepo string) (MarketIndex, 
 				w.Type = w.Category
 			}
 		}
+		out.FilterMedia()
 	}
 	return out, nil
+}
+
+func (widget *MarketWidget) resolveArt(baseURL string) {
+	widget.Cover = resolveRelative(baseURL, widget.Cover)
+	for index, raw := range widget.Screenshots {
+		widget.Screenshots[index] = resolveRelative(baseURL, raw)
+	}
 }
 
 // Get fetches one plugin's manifest and package/source code from the market.
 func (c *MarketClient) Get(ctx context.Context, widget MarketWidget) (MarketWidgetDetail, error) {
 	var out MarketWidgetDetail
+	if MediaType(widget.Type, widget.Category) == "" {
+		return out, errMediaType
+	}
 	id := strings.TrimSpace(widget.ID)
 
 	if widget.FileURL != "" {
@@ -367,6 +388,9 @@ func (c *MarketClient) Get(ctx context.Context, widget MarketWidget) (MarketWidg
 // Publish uploads an afp1 (or script) plugin to a custom open plugin gateway.
 func (c *MarketClient) Publish(ctx context.Context, req PublishRequest) (PublishResult, error) {
 	var out PublishResult
+	if MediaType(req.Type, req.Category) == "" {
+		return out, errMediaType
+	}
 	if !c.CanPublish() {
 		return out, errors.New("当前市场源为静态索引/只读仓库，请先在「插件市场」添加支持上传的自建插件网关地址（如 https://your-gateway.example.com）")
 	}

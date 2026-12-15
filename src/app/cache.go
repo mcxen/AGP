@@ -98,6 +98,9 @@ func initHistoryDB(path string) *sql.DB {
 		CREATE TABLE IF NOT EXISTS book_covers (
 			id TEXT PRIMARY KEY, cover BLOB NOT NULL, updated INTEGER NOT NULL
 		);
+		CREATE TABLE IF NOT EXISTS market_index (
+			id TEXT PRIMARY KEY, data BLOB NOT NULL, updated INTEGER NOT NULL
+		);
 	`); err != nil {
 		_ = db.Close()
 		return nil

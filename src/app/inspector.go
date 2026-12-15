@@ -131,8 +131,7 @@ func (client *app) sideInspector() core.Node {
 				{Value: 0, Label: "列表"},
 				{Value: 1, Label: "详情"},
 				{Value: 2, Label: "首页"},
-			}, client.inspectorTabSig.Get, client.inspectorTabSig.Set, true, true),
-			box(fill),
+			}, client.inspectorTabSig.Get, client.inspectorTabSig.Set, true, true, core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}),
 			pillIcon(client.cx, "收起侧栏  Q", lucide.X, nil, colors.Muted, client.toggleQueue),
 		},
 	}
@@ -470,6 +469,11 @@ func (client *app) inspectorHomeTab() core.Node {
 						core.Style{Direction: core.Row, Gap: 8},
 						ui.Button{Text: "本地文件夹", Icon: lucide.FolderOpen, Variant: ui.ButtonSecondary, Flex: 1, OnPress: client.pickDirectory},
 						ui.Button{Text: "本地短剧", Icon: lucide.Clapperboard, Variant: ui.ButtonSecondary, Flex: 1, OnPress: client.pickSeriesRoot},
+					),
+					box(
+						core.Style{Direction: core.Row, Gap: 8},
+						ui.Button{Text: "系统相册", Icon: lucide.Images, Variant: ui.ButtonSecondary, Flex: 1, OnPress: client.album},
+						ui.Button{Text: "全部媒体源", Icon: lucide.FolderKanban, Variant: ui.ButtonSecondary, Flex: 1, OnPress: func() { client.show("sources") }},
 					),
 				}
 				sourceKeys := make(map[string]bool, len(client.sources))
