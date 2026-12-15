@@ -7,7 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-func (client *app) mobileExploreBody(stageSize *core.Signal[core.Size], scroll *core.Ref) core.Node {
+func (client *app) mobileExploreBody(cx *core.Scope, stageSize *core.Signal[core.Size], scroll *core.Ref) core.Node {
 	return core.View{
 		Style: fill,
 		OnLayout: func(bounds core.Bounds) {
@@ -16,42 +16,41 @@ func (client *app) mobileExploreBody(stageSize *core.Signal[core.Size], scroll *
 		Children: []core.Node{
 			core.Dynamic(func(*core.Scope) core.Node {
 				_ = client.sourceRev.Get()
-				return client.mobileExploreHeader()
+				return client.mobileExploreHeader(cx)
 			}),
 			core.Dynamic(func(*core.Scope) core.Node {
 				_ = client.listRev.Get()
 				_ = client.sourceRev.Get()
 				if client.shelf != nil {
-					return client.seriesView(client.shelf)
+					return client.seriesView(cx, client.shelf, true)
 				}
 				if client.store == nil {
-					return client.homeWelcomeView()
+					return client.homeWelcomeView(cx, true, scroll)
 				}
 				if len(client.groups) == 0 {
-					return client.emptyState()
+					return client.emptyState(cx, true)
 				}
-				return client.masonryView(stageSize, scroll)
+				return client.masonryView(cx, stageSize, scroll)
 			}),
 		},
 	}
 }
 
-func (client *app) mobileExploreHeader() core.Node {
+func (client *app) mobileExploreHeader(cx *core.Scope) core.Node {
 	profile := client.activeSourceProfile()
-	colors := ui.ColorsOf(client.cx)
+	colors := ui.ColorsOf(cx)
 	var rows []core.Node
 	if profile.Capabilities.FileTree {
 		rows = append(rows, core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 8, Left: 12, Right: 12}},
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 4, Left: 12, Right: 12}},
 			Children: []core.Node{
 				core.Text{
 					Content:       client.navigationTitle(),
 					MaxLines:      1,
 					EllipsizeMode: core.EllipsizeMiddle,
-					Style:         core.Style{FontSize: 14, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)},
+					Style:         core.Style{FontSize: 14, FontWeight: ui.Semibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					StyleFunc:     ui.Colored(colors.Text),
 				},
-				core.View{Style: fill},
 			},
 		})
 	}
@@ -87,19 +86,19 @@ func (client *app) mobileExploreHeader() core.Node {
 				var chips []core.Node
 				for _, category := range categories {
 					item := category
-					chips = append(chips, pillActionChip(client.cx, item.Name, client.sourceState().CategoryID == item.ID, func() {
+					chips = append(chips, pillActionChip(cx, item.Name, client.sourceState().CategoryID == item.ID, func() {
 						client.browseCategory(item.ID)
 					}))
 				}
 				rows = append(rows, core.Scroll{
 					Horizontal: true,
-					Style:      core.Style{Height: core.Pt(36), Padding: core.Edges{Left: 12, Right: 12}},
-					Children:   []core.Node{box(core.Style{Direction: core.Row, Gap: 6}, chips...)},
+					Style:      core.Style{Height: core.Pt(36)},
+					Children:   []core.Node{box(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Left: 12, Right: 12}}, chips...)},
 				})
 			}
 		}
 	}
-	if profile.Capabilities.SeriesShelf {
+	if profile.Capabilities.SeriesShelf && client.shelf == nil {
 		rows = append(rows, box(
 			core.Style{Direction: core.Row, Gap: 8, Padding: core.Edges{Left: 12, Right: 12}},
 			ui.Button{Text: "选择短剧目录", Icon: lucide.FolderOpen, Variant: ui.ButtonSecondary, Flex: 1, OnPress: client.pickSeriesRoot},
@@ -108,5 +107,17 @@ func (client *app) mobileExploreHeader() core.Node {
 	if len(rows) == 0 {
 		return nil
 	}
-	return core.View{TestID: "mobile-explore-header", Style: core.Style{Gap: 6}, Children: rows}
+	return core.View{
+		TestID: "mobile-explore-header",
+		Style:  core.Style{Gap: 8},
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Padding: core.Edges{
+					Top:    ui.NavInset(cx) + 6,
+					Bottom: 6,
+				},
+			}
+		},
+		Children: rows,
+	}
 }

@@ -29,9 +29,25 @@ func title(cx *core.Scope, value string, size core.Points, color func() core.Col
 	}
 	t := ui.Text(value, size, weight, color)
 	t.Style.FlexShrink = core.Shrink(1)
+	t.Style.MinWidth = core.Pt(0)
 	t.MaxLines = 1
 	t.EllipsizeMode = core.EllipsizeTail
 	return t
+}
+
+func mobileBottomClearance(cx *core.Scope) core.Points {
+	if inset := ui.TabBarInset(cx); inset > 0 {
+		return inset
+	}
+	return core.Insets(cx).Bottom
+}
+
+func mobileTopBarTop(cx *core.Scope) core.Points {
+	return max(core.Points(10), core.Insets(cx).Top+6)
+}
+
+func mobileTopBarClearance(cx *core.Scope) core.Points {
+	return mobileTopBarTop(cx) + 44
 }
 
 func glyph(image *core.SVG, size core.Points, color core.Color) core.Icon {
@@ -179,6 +195,7 @@ func pillIcon(cx *core.Scope, tip string, icon func() *core.SVG, selected func()
 			Width:          core.Pt(30),
 			Height:         core.Pt(30),
 			CornerRadius:   15,
+			FlexShrink:     core.NoShrink,
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifyCenter,
 		},
@@ -224,11 +241,11 @@ func (client *app) headerMetrics() (headerH, topBarTop, trafficLeft, trafficRigh
 // feedStage renders the adaptive TikTok media canvas (9:16 vertical feed card,
 // 16:9 widescreen cinema canvas, or full-bleed mobile/immersive surface), gesture layer,
 // pure-icon action rail, minimal caption, N-line photo progress bars / hairline video scrubber.
-func (client *app) feedStage(stageSize *core.Signal[core.Size]) core.Node {
-	onMobile := mobile.IsAvailable(client.cx)
+func (client *app) feedStage(cx *core.Scope, stageSize *core.Signal[core.Size]) core.Node {
+	onMobile := mobile.IsAvailable(cx)
 	cardSize := stageSize
 	if !onMobile {
-		cardSize = core.NewSignal(client.cx, core.Size{})
+		cardSize = core.NewSignal(cx, core.Size{})
 	}
 
 	feedLayers := client.engine.surfaces(cardSize)
@@ -279,19 +296,25 @@ func (client *app) feedStage(stageSize *core.Signal[core.Size]) core.Node {
 		feedLayers,
 		client.fadeScrim(false),
 		client.pauseGlyph(),
-		client.subtitleOverlay(),
-		client.boostBanner(),
-		client.whisperBar(),
-		client.tiktokActionRail(),
-		client.tiktokCaptionOverlay(),
-		client.tiktokBottomBar(),
+		client.subtitleOverlay(cx),
+		client.boostBanner(cx),
+		client.whisperBar(cx),
+		client.tiktokActionRail(cx),
+		client.tiktokCaptionOverlay(cx),
+		client.tiktokBottomBar(cx),
 	)
 
 	if onMobile {
 		cardChildren = append(cardChildren, client.mobileLandscapeRotateBtn(stageSize))
 		return core.View{
 			StyleFunc: func() core.Style {
+				_ = client.listRev.Get()
+				_ = client.rowSig.Get()
 				s := layer()
+				if client.selected().ID == "" {
+					s.Visibility = core.VisibilityHidden
+					return s
+				}
 				s.Background = core.RGB(0x060608)
 				return s
 			},
@@ -364,13 +387,13 @@ func (client *app) desktopLayout() core.Node {
 	colors := ui.ColorsOf(client.cx)
 	stageSize := core.NewSignal(client.cx, core.Size{})
 
-	feedStage := client.feedStage(stageSize)
+	feedStage := client.feedStage(client.cx, stageSize)
 	gridStage := core.Show{
 		When: client.gridMode.Get,
 		Then: func(*core.Scope) core.Node {
 			return core.View{
 				Style:    layer(),
-				Children: []core.Node{client.masonryView(stageSize, nil)},
+				Children: []core.Node{client.masonryView(client.cx, stageSize, nil)},
 			}
 		},
 	}
@@ -386,7 +409,7 @@ func (client *app) desktopLayout() core.Node {
 			gridStage,
 			client.topBar(),
 			client.centerOverlay(),
-			client.emptyState(),
+			client.emptyState(client.cx, false),
 		},
 	}
 
@@ -439,20 +462,7 @@ func (client *app) mobileLayout() core.Node {
 	exploreSize := core.NewSignal(client.cx, core.Size{})
 	gridScroll := &core.Ref{}
 	sourcesScroll := &core.Ref{}
-
-	playTab := core.View{
-		Style: fill.Merge(core.Style{Overflow: core.Hidden}),
-		OnLayout: func(bounds core.Bounds) {
-			stageSize.Set(bounds.Size)
-		},
-		Children: []core.Node{
-			client.backdrop(),
-			client.feedStage(stageSize),
-			client.mobileTopBar(),
-			client.centerOverlay(),
-			client.emptyState(),
-		},
-	}
+	settingsScroll := &core.Ref{}
 
 	navHeaderAction := func(icon func() *core.SVG, label string, press func()) core.Node {
 		return ui.IconButton{
@@ -464,100 +474,156 @@ func (client *app) mobileLayout() core.Node {
 		}
 	}
 
-	gridTab := ui.NavPage(client.cx, nsbase.NavPage{
-		Title: "探索",
-		Children: []core.Node{
-			client.mobileExploreBody(exploreSize, gridScroll),
-		},
-	}, ui.NavHeader{
-		Scroll: gridScroll,
-		Trailing: []core.Node{
-			navHeaderAction(lucide.SlidersHorizontal, "排序与设置", func() { client.show("sort") }),
-			navHeaderAction(lucide.Plus, "媒体源", func() { client.show("sources") }),
-		},
-		Symbols: func() []core.HeaderSymbol {
-			return []core.HeaderSymbol{
-				{Name: "slider.horizontal.3", Label: "排序与设置"},
-				{Name: "plus", Label: "媒体源"},
-			}
-		},
-	})
-
-	sourcesTab := ui.NavPage(client.cx, nsbase.NavPage{
-		Title:            "媒体源",
-		HeaderLargeTitle: client.cx.Env().OS() == core.OSIOS && !client.cx.Env().Simulated(),
-		Children: []core.Node{
-			core.Scroll{
-				Ref:   sourcesScroll,
-				Style: fill,
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Padding: core.Edges{
-							Top:    12,
-							Left:   16,
-							Right:  16,
-							Bottom: 24 + ui.TabBarInset(client.cx),
-						},
-						Gap: 16,
-					}
-				},
-				Children: []core.Node{
-					client.sourcesPageSections(),
-				},
-			},
-		},
-	}, ui.NavHeader{
-		Scroll: sourcesScroll,
-		Trailing: []core.Node{
-			navHeaderAction(lucide.Images, "添加相册", client.album),
-			navHeaderAction(lucide.SlidersHorizontal, "播放与排序设置", func() { client.show("sort") }),
-		},
-		Symbols: func() []core.HeaderSymbol {
-			return []core.HeaderSymbol{
-				{Name: "photo.on.rectangle", Label: "添加相册"},
-				{Name: "slider.horizontal.3", Label: "播放与排序设置"},
-			}
-		},
-	})
-
-	settingsPage := ui.NavPage(client.cx, nsbase.NavPage{
-		Title:            "设置",
-		HeaderLargeTitle: client.cx.Env().OS() == core.OSIOS && !client.cx.Env().Simulated(),
-		Children: []core.Node{
-			core.Scroll{
-				Style: fill,
-				StyleFunc: func() core.Style {
-					return core.Style{Padding: core.Edges{Top: 14, Left: 16, Right: 16, Bottom: 24 + ui.TabBarInset(client.cx)}}
-				},
-				Children: []core.Node{client.settingsBody()},
-			},
-		},
-	}, ui.NavHeader{})
-
 	tabs := []ui.ShellTab{
 		{
 			Text:       "播放",
 			SystemIcon: "play.rectangle.fill",
 			Icon:       lucide.Play,
-			Content:    func(*core.Scope) core.Node { return playTab },
+			Content: func(tabCx *core.Scope) core.Node {
+				return core.View{
+					Style: fill.Merge(core.Style{Overflow: core.Hidden}),
+					OnLayout: func(bounds core.Bounds) {
+						stageSize.Set(bounds.Size)
+					},
+					Children: []core.Node{
+						client.backdrop(),
+						client.feedStage(tabCx, stageSize),
+						client.emptyState(tabCx, false),
+						client.mobileTopBar(tabCx),
+						client.centerOverlay(),
+					},
+				}
+			},
 		},
 		{
 			Text:       "探索",
 			SystemIcon: "square.grid.2x2.fill",
 			Icon:       lucide.LayoutGrid,
-			Content:    func(*core.Scope) core.Node { return gridTab },
+			Content: func(tabCx *core.Scope) core.Node {
+				return core.Stack{
+					Style: fill,
+					Children: []core.Node{
+						ui.NavPage(tabCx, nsbase.NavPage{
+							Title:  "探索",
+							TestID: "mobile-explore-page",
+							Children: []core.Node{
+								core.Func(func(pageCx *core.Scope) core.Node {
+									return client.mobileExploreBody(pageCx, exploreSize, gridScroll)
+								}),
+							},
+						}, ui.NavHeader{
+							Scroll: gridScroll,
+							Trailing: []core.Node{
+								navHeaderAction(lucide.SlidersHorizontal, "排序与设置", func() { client.show("sort") }),
+								navHeaderAction(lucide.Plus, "媒体源", func() { client.show("sources") }),
+							},
+							Symbols: func() []core.HeaderSymbol {
+								return []core.HeaderSymbol{
+									{Name: "slider.horizontal.3", Label: "排序与设置"},
+									{Name: "plus", Label: "媒体源"},
+								}
+							},
+						}),
+					},
+				}
+			},
 		},
 		{
 			Text:       "媒体源",
 			SystemIcon: "folder.fill",
 			Icon:       lucide.FolderOpen,
-			Content:    func(*core.Scope) core.Node { return sourcesTab },
+			Content: func(tabCx *core.Scope) core.Node {
+				return core.Stack{
+					Style: fill,
+					Children: []core.Node{
+						ui.NavPage(tabCx, nsbase.NavPage{
+							Title:            "媒体源",
+							TestID:           "mobile-sources-page",
+							HeaderLargeTitle: tabCx.Env().OS() == core.OSIOS && !tabCx.Env().Simulated(),
+							Children: []core.Node{
+								core.Func(func(pageCx *core.Scope) core.Node {
+									return core.Scroll{
+										Ref:    sourcesScroll,
+										TestID: "mobile-sources-scroll",
+										Style:  fill,
+										Children: []core.Node{
+											core.View{
+												StyleFunc: func() core.Style {
+													return core.Style{
+														Padding: core.Edges{
+															Top:    12,
+															Left:   16,
+															Right:  16,
+															Bottom: 24 + mobileBottomClearance(pageCx),
+														},
+														Gap: 16,
+													}
+												},
+												Children: []core.Node{
+													client.sourcesPageSections(),
+												},
+											},
+										},
+									}
+								}),
+							},
+						}, ui.NavHeader{
+							Scroll: sourcesScroll,
+							Trailing: []core.Node{
+								navHeaderAction(lucide.Images, "添加相册", client.album),
+								navHeaderAction(lucide.SlidersHorizontal, "播放与排序设置", func() { client.show("sort") }),
+							},
+							Symbols: func() []core.HeaderSymbol {
+								return []core.HeaderSymbol{
+									{Name: "photo.on.rectangle", Label: "添加相册"},
+									{Name: "slider.horizontal.3", Label: "播放与排序设置"},
+								}
+							},
+						}),
+					},
+				}
+			},
 		},
 		{
 			Text:       "设置",
 			SystemIcon: "gearshape.fill",
 			Icon:       lucide.Settings,
-			Content:    func(*core.Scope) core.Node { return settingsPage },
+			Content: func(tabCx *core.Scope) core.Node {
+				return core.Stack{
+					Style: fill,
+					Children: []core.Node{
+						ui.NavPage(tabCx, nsbase.NavPage{
+							Title:            "设置",
+							TestID:           "mobile-settings-page",
+							HeaderLargeTitle: tabCx.Env().OS() == core.OSIOS && !tabCx.Env().Simulated(),
+							Children: []core.Node{
+								core.Func(func(pageCx *core.Scope) core.Node {
+									return core.Scroll{
+										Ref:    settingsScroll,
+										TestID: "mobile-settings-scroll",
+										Style:  fill,
+										Children: []core.Node{
+											core.View{
+												StyleFunc: func() core.Style {
+													return core.Style{
+														Padding: core.Edges{
+															Top:    14,
+															Left:   16,
+															Right:  16,
+															Bottom: 24 + mobileBottomClearance(pageCx),
+														},
+													}
+												},
+												Children: []core.Node{client.settingsBody()},
+											},
+										},
+									}
+								}),
+							},
+						}, ui.NavHeader{Scroll: settingsScroll}),
+					},
+				}
+			},
 		},
 	}
 
@@ -602,6 +668,29 @@ func (client *app) mobileLayout() core.Node {
 			"help":    "手势与快捷键",
 		}[route]
 
+		if route == "queue" {
+			return ui.NavPage(cx, nsbase.NavPage{
+				Title:  pageTitle,
+				TestID: "mobile-route-queue",
+				Children: []core.Node{
+					core.Func(func(pageCx *core.Scope) core.Node {
+						return core.View{
+							Style: fill,
+							StyleFunc: func() core.Style {
+								return core.Style{
+									Padding: core.Edges{
+										Top:    ui.NavInset(pageCx) + 6,
+										Bottom: core.Insets(pageCx).Bottom,
+									},
+								}
+							},
+							Children: []core.Node{client.inspectorPlaylistTab(pageCx)},
+						}
+					}),
+				},
+			}, ui.NavHeader{})
+		}
+
 		var body core.Node
 		switch route {
 		case "folders":
@@ -612,31 +701,36 @@ func (client *app) mobileLayout() core.Node {
 			body = client.dramaDialogBody()
 		case "sort":
 			body = client.settingsBody()
-		case "queue":
-			body = client.inspectorPlaylistTab()
 		case "help":
 			body = client.helpDialogBody()
 		}
 
 		scrollRef := &core.Ref{}
 		return ui.NavPage(cx, nsbase.NavPage{
-			Title: pageTitle,
+			Title:  pageTitle,
+			TestID: "mobile-route-" + route,
 			Children: []core.Node{
-				core.Scroll{
-					Ref:   scrollRef,
-					Style: fill,
-					StyleFunc: func() core.Style {
-						return core.Style{
-							Padding: core.Edges{
-								Top:    14,
-								Left:   16,
-								Right:  16,
-								Bottom: 24 + core.Insets(cx).Bottom,
+				core.Func(func(pageCx *core.Scope) core.Node {
+					return core.Scroll{
+						Ref:   scrollRef,
+						Style: fill,
+						Children: []core.Node{
+							core.View{
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Padding: core.Edges{
+											Top:    14,
+											Left:   16,
+											Right:  16,
+											Bottom: 24 + core.Insets(pageCx).Bottom,
+										},
+									}
+								},
+								Children: []core.Node{body},
 							},
-						}
-					},
-					Children: []core.Node{body},
-				},
+						},
+					}
+				}),
 			},
 		}, ui.NavHeader{Scroll: scrollRef})
 	})
@@ -654,20 +748,20 @@ func (client *app) mobileLayout() core.Node {
 			client.dialogs(),
 			ui.Toasts{
 				Toaster:   client.toaster,
-				Placement: ui.ToastTopEnd,
+				Placement: ui.ToastTop,
 				Inset:     16,
 			},
 		},
 	}
 }
 
-func (client *app) mobileTopBar() core.Node {
-	colors := ui.ColorsOf(client.cx)
+func (client *app) mobileTopBar(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
 	return core.View{
 		TestID:        "mobile-top-bar",
 		PointerEvents: core.PointerEventsBoxNone,
 		StyleFunc: func() core.Style {
-			top := max(core.Points(10), core.Insets(client.cx).Top+4)
+			top := mobileTopBarTop(cx)
 			style := core.Style{
 				Position:   core.Absolute,
 				Top:        core.Pt(top),
@@ -697,8 +791,8 @@ func (client *app) mobileTopBar() core.Node {
 							AlignItems:   core.AlignCenter,
 							Padding:      core.Symmetric(0, 12),
 							Gap:          6,
-							MaxWidth:     core.Pt(200),
-							FocusVisible: ui.FocusRing(client.cx, 1),
+							MaxWidth:     core.Pt(220),
+							FocusVisible: ui.FocusRing(cx, 1),
 						},
 						StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
 						OnPress: func(core.PressEvent) {
@@ -708,7 +802,7 @@ func (client *app) mobileTopBar() core.Node {
 							core.Text{
 								MaxLines:      1,
 								EllipsizeMode: core.EllipsizeMiddle,
-								Style:         core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1)},
+								Style:         core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 								StyleFunc:     ui.Colored(colors.Text),
 								ContentFunc: func() string {
 									_ = client.sourceRev.Get()
@@ -749,31 +843,44 @@ func (client *app) mobileTopBar() core.Node {
 				},
 			},
 			core.Show{
-				When: client.focus.Get,
-				Then: func(*core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{
-							Width:          core.Pt(34),
-							Height:         core.Pt(34),
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifyCenter,
-						},
-						StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
-						OnPress:   func(core.PressEvent) { client.command("f") },
-						Children:  []core.Node{ui.Icon(lucide.Minimize2, 16, colors.Text)},
-					}
+				When: func() bool {
+					_ = client.listRev.Get()
+					_ = client.rowSig.Get()
+					return client.focus.Get() || client.selected().ID != ""
 				},
-				Else: func(*core.Scope) core.Node {
-					return core.View{
-						Style: core.Style{
-							Width:          core.Pt(34),
-							Height:         core.Pt(34),
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifyCenter,
+				Then: func(*core.Scope) core.Node {
+					return core.Show{
+						When: client.focus.Get,
+						Then: func(*core.Scope) core.Node {
+							return core.View{
+								Role:  core.RoleButton,
+								Label: "退出沉浸",
+								Style: core.Style{
+									Width:          core.Pt(34),
+									Height:         core.Pt(34),
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+								},
+								StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
+								OnPress:   func(core.PressEvent) { client.command("f") },
+								Children:  []core.Node{ui.Icon(lucide.Minimize2, 16, colors.Text)},
+							}
 						},
-						StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
-						OnPress:   func(core.PressEvent) { client.command("f") },
-						Children:  []core.Node{ui.Icon(lucide.Maximize2, 16, colors.Text)},
+						Else: func(*core.Scope) core.Node {
+							return core.View{
+								Role:  core.RoleButton,
+								Label: "沉浸全屏",
+								Style: core.Style{
+									Width:          core.Pt(34),
+									Height:         core.Pt(34),
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+								},
+								StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
+								OnPress:   func(core.PressEvent) { client.command("f") },
+								Children:  []core.Node{ui.Icon(lucide.Maximize2, 16, colors.Text)},
+							}
+						},
 					}
 				},
 			},
@@ -1223,8 +1330,8 @@ func (client *app) mobileLandscapeRotateBtn(stageSize *core.Signal[core.Size]) c
 // tiktokActionRail renders the pure icon-only floating action rail (ZERO text labels below icons).
 // In portrait/mobile it sits vertically on the right edge; in desktop 16:9 landscape it folds cleanly
 // into a horizontal bottom-right row above the progress line so the widescreen frame stays unobstructed.
-func (client *app) tiktokActionRail() core.Node {
-	onMobile := mobile.IsAvailable(client.cx)
+func (client *app) tiktokActionRail(cx *core.Scope) core.Node {
+	onMobile := mobile.IsAvailable(cx)
 	white := core.RGB(0xffffff)
 
 	actionBtn := func(tip string, size core.Points, active func() bool, accentTint func() core.Color, content func() core.Node, press func()) core.Node {
@@ -1384,15 +1491,17 @@ func (client *app) tiktokActionRail() core.Node {
 							}
 						}
 						bottom := core.Points(26)
+						gap := core.Points(11)
 						if onMobile {
-							bottom = max(76, ui.TabBarInset(client.cx)+68)
+							bottom = mobileBottomClearance(cx) + 32
+							gap = 10
 						}
 						return core.Style{
 							Position:   core.Absolute,
 							Right:      core.Pt(12),
 							Bottom:     core.Pt(bottom),
 							AlignItems: core.AlignCenter,
-							Gap:        11,
+							Gap:        gap,
 						}
 					},
 					Children: items,
@@ -1450,8 +1559,8 @@ func (client *app) tiktokFeedSteppers() core.Node {
 }
 
 // tiktokCaptionOverlay renders minimal bottom-left @source and 1-line title (no noisy badge clutter).
-func (client *app) tiktokCaptionOverlay() core.Node {
-	onMobile := mobile.IsAvailable(client.cx)
+func (client *app) tiktokCaptionOverlay(cx *core.Scope) core.Node {
+	onMobile := mobile.IsAvailable(cx)
 	white := core.RGB(0xffffff)
 
 	return core.Show{
@@ -1468,7 +1577,7 @@ func (client *app) tiktokCaptionOverlay() core.Node {
 					bottom := core.Points(24)
 					right := core.Points(62)
 					if onMobile {
-						bottom = max(74, ui.TabBarInset(client.cx)+66)
+						bottom = mobileBottomClearance(cx) + 30
 						right = 64
 					} else if desktopLand {
 						right = 264
@@ -1532,8 +1641,8 @@ func (client *app) tiktokCaptionOverlay() core.Node {
 // tiktokBottomBar renders:
 // - For multi-image photo sets: N equal-width horizontal progress lines (N photos = N bars), clickable to jump.
 // - For videos: a single ultra-thin edge progress line with click/drag seek (time pill shown only while dragging).
-func (client *app) tiktokBottomBar() core.Node {
-	onMobile := mobile.IsAvailable(client.cx)
+func (client *app) tiktokBottomBar(cx *core.Scope) core.Node {
+	onMobile := mobile.IsAvailable(cx)
 	white := core.RGB(0xffffff)
 
 	return core.Show{
@@ -1557,7 +1666,7 @@ func (client *app) tiktokBottomBar() core.Node {
 				StyleFunc: func() core.Style {
 					bottom := core.Points(8)
 					if onMobile {
-						bottom = max(12, ui.TabBarInset(client.cx)+52)
+						bottom = mobileBottomClearance(cx) + 8
 					}
 					return core.Style{
 						Position: core.Absolute,
@@ -1780,7 +1889,7 @@ func (client *app) tiktokBottomBar() core.Node {
 }
 
 // boostBanner shows a sleek top-center pill while long-pressing for temporary 2x/3x speed boost.
-func (client *app) boostBanner() core.Node {
+func (client *app) boostBanner(cx *core.Scope) core.Node {
 	white := core.RGB(0xffffff)
 	return core.Show{
 		When: func() bool { return client.boostSig.Get() > 0 },
@@ -1789,8 +1898,8 @@ func (client *app) boostBanner() core.Node {
 				PointerEvents: core.PointerEventsNone,
 				StyleFunc: func() core.Style {
 					top := core.Points(56)
-					if mobile.IsAvailable(client.cx) {
-						top = max(56, core.Insets(client.cx).Top+50)
+					if mobile.IsAvailable(cx) {
+						top = mobileTopBarClearance(cx) + 6
 					}
 					return core.Style{
 						Position:   core.Absolute,
@@ -1826,14 +1935,14 @@ func (client *app) boostBanner() core.Node {
 }
 
 // subtitleOverlay renders live embedded or external text subtitles cleanly above the media deck.
-func (client *app) subtitleOverlay() core.Node {
-	onMobile := mobile.IsAvailable(client.cx)
+func (client *app) subtitleOverlay(cx *core.Scope) core.Node {
+	onMobile := mobile.IsAvailable(cx)
 	return core.View{
 		PointerEvents: core.PointerEventsNone,
 		StyleFunc: func() core.Style {
 			bottom := core.Points(24)
 			if onMobile {
-				bottom = max(24, ui.TabBarInset(client.cx)+58)
+				bottom = mobileBottomClearance(cx) + 20
 			}
 			if client.hudVisible.Get() && !client.focus.Get() {
 				bottom += 62
@@ -1881,8 +1990,8 @@ func (client *app) subtitleOverlay() core.Node {
 }
 
 // whisperBar draws an unobtrusive 3pt TikTok progress hairline at the bottom edge when HUD hides.
-func (client *app) whisperBar() core.Node {
-	onMobile := mobile.IsAvailable(client.cx)
+func (client *app) whisperBar(cx *core.Scope) core.Node {
+	onMobile := mobile.IsAvailable(cx)
 	return core.Show{
 		When: func() bool {
 			_ = client.listRev.Get()
@@ -1896,7 +2005,7 @@ func (client *app) whisperBar() core.Node {
 				StyleFunc: func() core.Style {
 					bottom := core.Points(8)
 					if onMobile {
-						bottom = max(12, ui.TabBarInset(client.cx)+52)
+						bottom = mobileBottomClearance(cx) + 8
 					}
 					return core.Style{
 						Position:       core.Absolute,
@@ -2007,8 +2116,9 @@ func (client *app) centerOverlay() core.Node {
 }
 
 // emptyState renders the clean Home Management hub when store == nil, or an informative state when filtered empty.
-func (client *app) emptyState() core.Node {
-	colors := ui.ColorsOf(client.cx)
+func (client *app) emptyState(cx *core.Scope, inFlow bool) core.Node {
+	colors := ui.ColorsOf(cx)
+	onMobile := mobile.IsAvailable(cx)
 	return core.Dynamic(func(*core.Scope) core.Node {
 		_ = client.listRev.Get()
 		_ = client.rowSig.Get()
@@ -2017,10 +2127,10 @@ func (client *app) emptyState() core.Node {
 			return nil
 		}
 		if client.shelf != nil {
-			return client.seriesView(client.shelf)
+			return client.seriesView(cx, client.shelf, inFlow)
 		}
 		if client.store == nil {
-			return client.homeWelcomeView()
+			return client.homeWelcomeView(cx, inFlow, nil)
 		}
 		filter := client.filterSig.Get()
 		query := strings.TrimSpace(client.searchSig.Get())
@@ -2085,22 +2195,51 @@ func (client *app) emptyState() core.Node {
 			StyleFunc: ui.Colored(colors.Muted),
 		}
 
+		cardPad := core.Symmetric(30, 32)
+		if onMobile {
+			cardPad = core.Symmetric(24, 20)
+		}
 		card := core.View{
 			Style: core.Style{
 				AlignItems: core.AlignCenter,
-				Padding:    core.Symmetric(30, 32),
+				Padding:    cardPad,
 				Gap:        12,
+				Width:      core.Pct(100),
 				MaxWidth:   core.Pt(380),
 			},
 			StyleFunc: func() core.Style { return client.modalSurfaceStyle(22) },
 			Children: []core.Node{
 				badgeBox,
-				title(client.cx, heading, 22, colors.Text),
+				title(cx, heading, 22, colors.Text),
 				subText,
 				box(core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 10, Margin: core.Edges{Top: 6}}, actions...),
 			},
 		}
-		return box(layer().Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)}), card)
+		baseStyle := layer()
+		if inFlow {
+			baseStyle = fill
+		}
+		return core.View{
+			Style: baseStyle.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
+			StyleFunc: func() core.Style {
+				if !onMobile {
+					return core.Style{Padding: core.All(24)}
+				}
+				top := core.Points(20)
+				if !inFlow {
+					top = mobileTopBarClearance(cx) + 12
+				}
+				return core.Style{
+					Padding: core.Edges{
+						Top:    top,
+						Left:   20,
+						Right:  20,
+						Bottom: 20 + mobileBottomClearance(cx),
+					},
+				}
+			},
+			Children: []core.Node{card},
+		}
 	})
 }
 
@@ -2119,17 +2258,17 @@ func stamp(value time.Duration) string {
 }
 
 // virtualQueueList uses NSGo's native cell-recycling core.List for O(1) memory and 120fps scrolling on 10,000+ items.
-func (client *app) virtualQueueList(ref *core.Ref) core.Node {
-	colors := ui.ColorsOf(client.cx)
-	tints := ui.TintsOf(client.cx)
-	onMobile := mobile.IsAvailable(client.cx)
+func (client *app) virtualQueueList(cx *core.Scope, ref *core.Ref) core.Node {
+	colors := ui.ColorsOf(cx)
+	tints := ui.TintsOf(cx)
+	onMobile := mobile.IsAvailable(cx)
 	return core.List{
 		Ref:   ref,
 		Style: fill,
 		StyleFunc: func() core.Style {
 			bottom := core.Points(8)
 			if onMobile {
-				bottom = 12 + ui.TabBarInset(client.cx)
+				bottom = 12 + mobileBottomClearance(cx)
 			}
 			return core.Style{Padding: core.Edges{Top: 4, Left: 8, Right: 8, Bottom: bottom}}
 		},
@@ -2329,7 +2468,7 @@ func (client *app) virtualQueueList(ref *core.Ref) core.Node {
 				Children: []core.Node{
 					activeBar,
 					thumbNode,
-					box(fill.Merge(core.Style{Gap: 3}), nameText, subText),
+					box(fill.Merge(core.Style{MinWidth: core.Pt(0), Gap: 3}), nameText, subText),
 					favDot,
 				},
 			}
@@ -2416,7 +2555,7 @@ func (client *app) dialogs() core.Node {
 								client.refreshQueue()
 							},
 						},
-						client.virtualQueueList(nil),
+						client.virtualQueueList(client.cx, nil),
 					)
 				default:
 					return nil
@@ -2434,11 +2573,15 @@ const (
 )
 
 func (client *app) settingsBody() core.Node {
+	playbackLabel := "播放（全局）"
+	if mobile.IsAvailable(client.cx) {
+		playbackLabel = "播放"
+	}
 	tabs := ui.Tabs[int]{
 		Label: "设置分类", Equal: true, Variant: ui.TabsUnderline,
 		Value: client.settingsTab.Get, OnChange: client.settingsTab.Set,
 		Options: []ui.Option[int]{
-			{Value: settingsPlayback, Label: "播放（全局）"},
+			{Value: settingsPlayback, Label: playbackLabel},
 			{Value: settingsLibrary, Label: "当前源"},
 			{Value: settingsPlugins, Label: "插件"},
 			{Value: settingsMCP, Label: "MCP"},
@@ -2448,6 +2591,7 @@ func (client *app) settingsBody() core.Node {
 		var content core.Node
 		switch client.settingsTab.Get() {
 		case settingsLibrary:
+			_ = client.sourceRev.Get()
 			content = client.currentSourceSettings()
 		case settingsPlugins:
 			content = client.pluginsDialogBody()
@@ -2716,7 +2860,7 @@ func (client *app) openSourceRows(withRemove bool) []core.Node {
 	opened := make(map[string]bool)
 
 	sourceRow := func(icon func() *core.SVG, name, detail, key string, active bool, open func()) core.Node {
-		row := ui.FormRow{Icon: icon, Title: name, Detail: detail, OnPress: open}
+		row := ui.FormRow{Icon: icon, Title: name, TitleMaxLines: 1, Detail: detail, OnPress: open}
 		var node core.Node = row
 		if withRemove {
 			label := "关闭媒体源"
@@ -2726,8 +2870,8 @@ func (client *app) openSourceRows(withRemove bool) []core.Node {
 				label = "断开 SMB 连接"
 			}
 			node = box(
-				core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-				box(fill, row),
+				core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Right: 8}},
+				box(fill.Merge(core.Style{MinWidth: core.Pt(0)}), row),
 				pillIcon(client.cx, label, lucide.X, nil, colors.Muted, func() {
 					client.removeSource(key)
 				}),
@@ -2783,6 +2927,12 @@ func (client *app) openSourceRows(withRemove bool) []core.Node {
 func (client *app) sourceQuickTile(icon func() *core.SVG, titleText, detailText string, accent bool, press func()) core.Node {
 	colors := ui.ColorsOf(client.cx)
 	tints := ui.TintsOf(client.cx)
+	pad := core.Symmetric(10, 11)
+	gap := core.Points(10)
+	if mobile.IsAvailable(client.cx) {
+		pad = core.Symmetric(10, 10)
+		gap = 8
+	}
 	return core.View{
 		Role:  core.RoleButton,
 		Label: titleText,
@@ -2793,8 +2943,8 @@ func (client *app) sourceQuickTile(icon func() *core.SVG, titleText, detailText 
 			MinWidth:     core.Pt(0),
 			Direction:    core.Row,
 			AlignItems:   core.AlignCenter,
-			Padding:      core.Symmetric(10, 11),
-			Gap:          10,
+			Padding:      pad,
+			Gap:          gap,
 			CornerRadius: 12,
 			BorderWidth:  1,
 		},

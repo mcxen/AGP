@@ -19,6 +19,7 @@ import (
 	"github.com/mcxen/AGP/src/plugin"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
@@ -738,6 +739,7 @@ func (client *app) pluginMarketTab() core.Node {
 			}
 		}
 
+		onMobile := mobile.IsAvailable(client.cx)
 		sourceRow := box(
 			core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			ui.Select[string]{
@@ -749,7 +751,7 @@ func (client *app) pluginMarketTab() core.Node {
 					client.market.loaded = false
 					client.loadMarket(true)
 				},
-				Style: fill,
+				Style: fill.Merge(core.Style{MinWidth: core.Pt(0)}),
 			},
 			pillIcon(client.cx, "刷新市场列表", lucide.RefreshCw, nil, colors.Text, func() { client.loadMarket(true) }),
 			pillIcon(client.cx, "添加自定义插件源", lucide.Plus, nil, colors.Text, func() { client.market.showCustom = !client.market.showCustom; client.bumpMarket() }),
@@ -767,18 +769,42 @@ func (client *app) pluginMarketTab() core.Node {
 			},
 		)
 
-		customAddCard := core.View{
-			Style: core.Style{
-				Padding:      core.All(10),
-				CornerRadius: 12,
-				BorderWidth:  1,
-				Gap:          8,
+		addMarketBtn := ui.Button{
+			Text:    "添加",
+			Variant: ui.ButtonSecondary,
+			Style:   core.Style{FlexShrink: core.NoShrink},
+			OnPress: func() {
+				added, err := client.addMarketSource(client.market.newName, client.market.newURL)
+				if err != nil {
+					client.toast(ui.ToastError, "添加市场源失败", err.Error())
+					return
+				}
+				client.toast(ui.ToastSuccess, "已添加自定义插件源", added.Name)
+				client.loadMarket(true)
 			},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
-			},
-			Children: []core.Node{
-				ui.Text("添加自定义插件源（GitHub 仓库 / index.json / 开放市场网关）", 11.5, ui.Semibold, colors.Muted),
+		}
+		var customAddFields []core.Node
+		if onMobile {
+			customAddFields = []core.Node{
+				ui.Input{
+					Placeholder:  "源名称",
+					DefaultValue: client.market.newName,
+					OnChange:     func(v string) { client.market.newName = v },
+					Style:        core.Style{Height: core.Pt(36)},
+				},
+				box(
+					core.Style{Direction: core.Row, Gap: 8},
+					ui.Input{
+						Placeholder:  "https://github.com/owner/repo 或 市场地址",
+						DefaultValue: client.market.newURL,
+						OnChange:     func(v string) { client.market.newURL = v },
+						Style:        fill.Merge(core.Style{MinWidth: core.Pt(0), Height: core.Pt(36)}),
+					},
+					addMarketBtn,
+				),
+			}
+		} else {
+			customAddFields = []core.Node{
 				box(
 					core.Style{Direction: core.Row, Gap: 8},
 					ui.Input{
@@ -791,23 +817,25 @@ func (client *app) pluginMarketTab() core.Node {
 						Placeholder:  "https://github.com/owner/repo 或 市场地址",
 						DefaultValue: client.market.newURL,
 						OnChange:     func(v string) { client.market.newURL = v },
-						Style:        fill.Merge(core.Style{Height: core.Pt(34)}),
+						Style:        fill.Merge(core.Style{MinWidth: core.Pt(0), Height: core.Pt(34)}),
 					},
-					ui.Button{
-						Text:    "添加",
-						Variant: ui.ButtonSecondary,
-						OnPress: func() {
-							added, err := client.addMarketSource(client.market.newName, client.market.newURL)
-							if err != nil {
-								client.toast(ui.ToastError, "添加市场源失败", err.Error())
-								return
-							}
-							client.toast(ui.ToastSuccess, "已添加自定义插件源", added.Name)
-							client.loadMarket(true)
-						},
-					},
+					addMarketBtn,
 				),
+			}
+		}
+		customAddCard := core.View{
+			Style: core.Style{
+				Padding:      core.All(10),
+				CornerRadius: 12,
+				BorderWidth:  1,
+				Gap:          8,
 			},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
+			},
+			Children: append([]core.Node{
+				ui.Text("添加自定义插件源（GitHub 仓库 / index.json / 开放市场网关）", 11.5, ui.Semibold, colors.Muted),
+			}, customAddFields...),
 		}
 
 		searchBar := ui.Input{
@@ -936,6 +964,7 @@ func (client *app) pluginMarketTab() core.Node {
 							ui.Button{
 								Text:    btnLabel,
 								Variant: btnVar,
+								Style:   core.Style{FlexShrink: core.NoShrink},
 								OnPress: func() { client.installMarketWidget(item) },
 							},
 						),
@@ -1004,6 +1033,7 @@ func (client *app) pluginUploadTab() core.Node {
 			kindVal = "afplugin"
 		}
 
+		onMobile := mobile.IsAvailable(client.cx)
 		nodes := []core.Node{
 			box(
 				core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
@@ -1015,12 +1045,25 @@ func (client *app) pluginUploadTab() core.Node {
 						client.market.pubMarketID = id
 						client.bumpMarket()
 					},
-					Style: fill,
+					Style: fill.Merge(core.Style{MinWidth: core.Pt(0)}),
 				},
 			),
 		}
 		if quickFill != nil {
 			nodes = append(nodes, quickFill)
+		}
+
+		kindOpts := []ui.Option[string]{
+			{Value: "afplugin", Label: "afp1 .afplugin"},
+			{Value: "js", Label: "JS / MJS 脚本"},
+			{Value: "bar", Label: "旧版 .bar"},
+		}
+		if onMobile {
+			kindOpts = []ui.Option[string]{
+				{Value: "afplugin", Label: "afplugin"},
+				{Value: "js", Label: "JS / MJS"},
+				{Value: "bar", Label: ".bar"},
+			}
 		}
 
 		nodes = append(nodes,
@@ -1030,13 +1073,13 @@ func (client *app) pluginUploadTab() core.Node {
 					Placeholder:  "插件 ID（如 cum-st）",
 					DefaultValue: client.market.pubID,
 					OnChange:     func(v string) { client.market.pubID = v },
-					Style:        fill.Merge(core.Style{Height: core.Pt(36)}),
+					Style:        fill.Merge(core.Style{MinWidth: core.Pt(0), Height: core.Pt(36)}),
 				},
 				ui.Input{
 					Placeholder:  "版本（如 1.0.0）",
 					DefaultValue: client.market.pubVersion,
 					OnChange:     func(v string) { client.market.pubVersion = v },
-					Style:        core.Style{Width: core.Pt(110), Height: core.Pt(36)},
+					Style:        core.Style{Width: core.Pt(104), Height: core.Pt(36)},
 				},
 			),
 			box(
@@ -1045,23 +1088,19 @@ func (client *app) pluginUploadTab() core.Node {
 					Placeholder:  "显示名称",
 					DefaultValue: client.market.pubName,
 					OnChange:     func(v string) { client.market.pubName = v },
-					Style:        fill.Merge(core.Style{Height: core.Pt(36)}),
+					Style:        fill.Merge(core.Style{MinWidth: core.Pt(0), Height: core.Pt(36)}),
 				},
 				ui.Input{
 					Placeholder:  "作者（可选）",
 					DefaultValue: client.market.pubAuthor,
 					OnChange:     func(v string) { client.market.pubAuthor = v },
-					Style:        core.Style{Width: core.Pt(130), Height: core.Pt(36)},
+					Style:        core.Style{Width: core.Pt(118), Height: core.Pt(36)},
 				},
 			),
-			appSegmented(client.cx, "插件格式", []ui.Option[string]{
-				{Value: "afplugin", Label: "afp1 .afplugin"},
-				{Value: "js", Label: "JS / MJS 脚本"},
-				{Value: "bar", Label: "旧版 .bar"},
-			}, func() string { return kindVal }, func(v string) {
+			appSegmented(client.cx, "插件格式", kindOpts, func() string { return kindVal }, func(v string) {
 				client.market.pubKind = v
 				client.bumpMarket()
-			}, true, false),
+			}, true, onMobile),
 			ui.Input{
 				Placeholder:  "一句话简介",
 				DefaultValue: client.market.pubDesc,
@@ -1087,7 +1126,7 @@ func (client *app) pluginUploadTab() core.Node {
 		if client.market.pubLastURL != "" {
 			nodes = append(nodes, box(
 				core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-				ui.Text("最新发布地址："+client.market.pubLastURL, 11.5, ui.Medium, colors.Accent),
+				title(client.cx, "最新发布地址："+client.market.pubLastURL, 11.5, colors.Accent),
 				box(fill),
 				pillIcon(client.cx, "复制发布链接", lucide.Copy, nil, colors.Accent, func() {
 					client.cx.SetClipboard(client.market.pubLastURL)
@@ -1164,33 +1203,45 @@ func (client *app) pluginMCPTab() core.Node {
 			},
 		}
 
-		endpointBox := core.View{
-			Style: core.Style{
-				Padding:      core.All(12),
-				CornerRadius: 12,
-				BorderWidth:  1,
-				Gap:          8,
+		onMobile := mobile.IsAvailable(client.cx)
+		applyMCPBtn := ui.Button{
+			Text:    "应用",
+			Variant: ui.ButtonSecondary,
+			Style:   core.Style{FlexShrink: core.NoShrink},
+			OnPress: func() {
+				next := client.prefs.MCP
+				if p, err := strconv.Atoi(strings.TrimSpace(client.mcpPortInput)); err == nil && p >= 1024 && p <= 65535 {
+					next.Port = p
+				}
+				next.PublicURL = strings.TrimSpace(client.mcpPublicInput)
+				client.saveMCP(next)
+				client.toast(ui.ToastSuccess, "MCP 配置已更新", mcpConnectURL(next))
 			},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
-			},
-			Children: []core.Node{
-				ui.Text("端点地址："+mcpConnectURL(m), 12, ui.Semibold, colors.Text),
+		}
+		var mcpConfigFields []core.Node
+		if onMobile {
+			applyMCPBtn.Text = "应用配置"
+			applyMCPBtn.Style = core.Style{Width: core.Pct(100)}
+			mcpConfigFields = []core.Node{
 				box(
-					core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-					ui.Text("Bearer 密钥："+mcpMaskedKey(m.Key), 11.5, ui.Regular, colors.Muted),
-					box(fill),
-					ui.Button{
-						Text:    "重置密钥",
-						Variant: ui.ButtonSecondary,
-						OnPress: func() {
-							next := client.prefs.MCP
-							next.Key = mcpsvc.NewKey()
-							client.saveMCP(next)
-							client.toast(ui.ToastSuccess, "已重置 MCP 密钥", mcpMaskedKey(next.Key))
-						},
+					core.Style{Direction: core.Row, Gap: 8},
+					ui.Input{
+						Placeholder:  "端口（19830）",
+						DefaultValue: client.mcpPortInput,
+						OnChange:     func(v string) { client.mcpPortInput = v },
+						Style:        core.Style{Width: core.Pt(104), Height: core.Pt(36)},
+					},
+					ui.Input{
+						Placeholder:  "公网反代地址（可选）",
+						DefaultValue: client.mcpPublicInput,
+						OnChange:     func(v string) { client.mcpPublicInput = v },
+						Style:        fill.Merge(core.Style{MinWidth: core.Pt(0), Height: core.Pt(36)}),
 					},
 				),
+				applyMCPBtn,
+			}
+		} else {
+			mcpConfigFields = []core.Node{
 				box(
 					core.Style{Direction: core.Row, Gap: 8},
 					ui.Input{
@@ -1203,37 +1254,71 @@ func (client *app) pluginMCPTab() core.Node {
 						Placeholder:  "公网反代地址（可选）",
 						DefaultValue: client.mcpPublicInput,
 						OnChange:     func(v string) { client.mcpPublicInput = v },
-						Style:        fill.Merge(core.Style{Height: core.Pt(34)}),
+						Style:        fill.Merge(core.Style{MinWidth: core.Pt(0), Height: core.Pt(34)}),
+					},
+					applyMCPBtn,
+				),
+			}
+		}
+
+		endpointBox := core.View{
+			Style: core.Style{
+				Padding:      core.All(12),
+				CornerRadius: 12,
+				BorderWidth:  1,
+				Gap:          8,
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
+			},
+			Children: append([]core.Node{
+				core.Text{
+					Content:       "端点地址：" + mcpConnectURL(m),
+					MaxLines:      1,
+					EllipsizeMode: core.EllipsizeMiddle,
+					Style:         core.Style{FontSize: 12, FontWeight: ui.Semibold, MinWidth: core.Pt(0)},
+					StyleFunc:     ui.Colored(colors.Text),
+				},
+				box(
+					core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+					core.Text{
+						Content:       "Bearer 密钥：" + mcpMaskedKey(m.Key),
+						MaxLines:      1,
+						EllipsizeMode: core.EllipsizeMiddle,
+						Style:         core.Style{FontSize: 11.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						StyleFunc:     ui.Colored(colors.Muted),
 					},
 					ui.Button{
-						Text:    "应用",
+						Text:    "重置密钥",
 						Variant: ui.ButtonSecondary,
+						Style:   core.Style{FlexShrink: core.NoShrink},
 						OnPress: func() {
 							next := client.prefs.MCP
-							if p, err := strconv.Atoi(strings.TrimSpace(client.mcpPortInput)); err == nil && p >= 1024 && p <= 65535 {
-								next.Port = p
-							}
-							next.PublicURL = strings.TrimSpace(client.mcpPublicInput)
+							next.Key = mcpsvc.NewKey()
 							client.saveMCP(next)
-							client.toast(ui.ToastSuccess, "MCP 配置已更新", mcpConnectURL(next))
+							client.toast(ui.ToastSuccess, "已重置 MCP 密钥", mcpMaskedKey(next.Key))
 						},
 					},
 				),
-			},
+			}, mcpConfigFields...),
 		}
 
+		promptLabel, claudeLabel, httpLabel, stdioLabel := "复制 AI 完整提示词", "复制 Claude 命令", "复制 HTTP JSON", "复制 Stdio JSON"
+		if onMobile {
+			promptLabel, claudeLabel, httpLabel, stdioLabel = "AI 提示词", "Claude 命令", "HTTP JSON", "Stdio JSON"
+		}
 		copyGrid := box(
 			core.Style{Gap: 8},
 			ui.Text("复制配置到 AI 助手", 12, ui.Medium, colors.Muted),
 			box(
 				core.Style{Direction: core.Row, Gap: 8},
-				copyAction("复制 AI 完整提示词", mcpAIPrompt(m)),
-				copyAction("复制 Claude 命令", mcpClaudeCommand(m)),
+				copyAction(promptLabel, mcpAIPrompt(m)),
+				copyAction(claudeLabel, mcpClaudeCommand(m)),
 			),
 			box(
 				core.Style{Direction: core.Row, Gap: 8},
-				copyAction("复制 HTTP JSON", mcpHTTPConfig(m)),
-				copyAction("复制 Stdio JSON", mcpStdioConfig()),
+				copyAction(httpLabel, mcpHTTPConfig(m)),
+				copyAction(stdioLabel, mcpStdioConfig()),
 			),
 		)
 

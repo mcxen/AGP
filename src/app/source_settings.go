@@ -182,17 +182,17 @@ func (client *app) pluginSourceSettings(profile SourceProfile) core.Node {
 	if len(specs) == 0 {
 		specs = []plugin.InputSpec{{Name: "query", Label: "搜索关键词（可选）"}}
 	}
-	rows := make([]core.Node, 0, len(specs)+3)
+	inputs := make([]core.Node, 0, len(specs)+1)
 	for _, spec := range specs {
 		field := spec
-		rows = append(rows, ui.Input{
+		inputs = append(inputs, ui.Input{
 			Placeholder:  field.Label,
 			DefaultValue: client.paramsForPlugin(id)[field.Name],
 			OnChange:     func(value string) { client.setPluginParamDraft(id, field.Name, value) },
-			Style:        core.Style{Height: core.Pt(34)},
+			Style:        core.Style{Height: core.Pt(36)},
 		})
 	}
-	rows = append(rows,
+	inputs = append(inputs,
 		box(
 			core.Style{Direction: core.Row, Gap: 8},
 			ui.Button{
@@ -208,6 +208,12 @@ func (client *app) pluginSourceSettings(profile SourceProfile) core.Node {
 				OnPress: func() { client.pinHomePlugin(id, client.paramsForPlugin(id)) },
 			},
 		),
+	)
+	rows := []core.Node{
+		core.View{
+			Style:    core.Style{Padding: core.All(12), Gap: 8},
+			Children: inputs,
+		},
 		ui.FormRow{
 			Title: "清理该源预览缓存",
 			Icon:  lucide.Eraser,
@@ -216,7 +222,7 @@ func (client *app) pluginSourceSettings(profile SourceProfile) core.Node {
 				client.toast(ui.ToastSuccess, "已清理预览缓存", profile.Title)
 			},
 		},
-	)
+	}
 	return ui.FormSection{TitleFunc: func() string {
 		if mobile.IsAvailable(client.cx) {
 			return ""

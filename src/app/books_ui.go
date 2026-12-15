@@ -110,7 +110,7 @@ func (client *app) bookDetails(book shelfBook) core.Node {
 		if book.kind == "文件夹" && book.last.ItemID != "" {
 			label = "继续观看"
 		}
-		header = append(header, ui.Button{Text: label, Icon: lucide.ArrowRight, Variant: ui.ButtonSecondary, OnPress: func() { client.openBook(book, source.Item{}) }})
+		header = append(header, ui.Button{Text: label, Icon: lucide.ArrowRight, Variant: ui.ButtonSecondary, Style: core.Style{FlexShrink: core.NoShrink}, OnPress: func() { client.openBook(book, source.Item{}) }})
 	}
 	header = append(header, pillIcon(client.cx, "收起预览", lucide.ChevronUp, nil, colors.Muted, client.collapseBook))
 	var tiles []core.Node
@@ -152,20 +152,53 @@ func (client *app) bookDetails(book shelfBook) core.Node {
 	return core.View{TestID: "book-preview", Style: core.Style{Padding: core.All(14), CornerRadius: 14, Gap: 12, Margin: core.Edges{Top: 16}}, StyleFunc: ui.Filled(colors.Surface), Children: []core.Node{box(core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, header...), body}}
 }
 
-func (client *app) homeWelcomeView() core.Node {
-	colors := ui.ColorsOf(client.cx)
-	available := core.NewSignal(client.cx, core.Points(0))
+func (client *app) homeWelcomeView(cx *core.Scope, underNav bool, scrollRef *core.Ref) core.Node {
+	colors := ui.ColorsOf(cx)
+	onMobile := mobile.IsAvailable(cx)
+	available := core.NewSignal(cx, core.Points(0))
 	albumLabel := "系统相册"
-	if mobile.IsAvailable(client.cx) {
+	if onMobile {
 		albumLabel = "添加相册"
 	}
-	header := box(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
-		title(client.cx, "AcayFlower", 24, colors.Text), box(fill),
-		ui.Button{Text: albumLabel, Icon: lucide.Images, Variant: ui.ButtonSecondary, OnPress: client.album},
-		ui.Button{Text: "本地短剧", Icon: lucide.Clapperboard, Variant: ui.ButtonPrimary, OnPress: client.pickSeriesRoot},
-		ui.Button{Text: "打开文件夹", Icon: lucide.FolderOpen, Variant: ui.ButtonSecondary, OnPress: client.pickDirectory},
-		pillIcon(client.cx, "切换与管理媒体源", lucide.FolderKanban, nil, colors.Muted, func() { client.show("sources") }),
-		pillIcon(client.cx, "设置", lucide.Settings, nil, colors.Muted, func() { client.show("sort") }))
+	var header core.Node
+	if onMobile {
+		var headerRows []core.Node
+		if !underNav {
+			headerRows = append(headerRows, core.View{
+				Style: core.Style{Gap: 3},
+				Children: []core.Node{
+					title(cx, "我的书架", 22, colors.Text),
+					core.Text{
+						Content:   "打开媒体源，或从下方书架继续观看",
+						MaxLines:  1,
+						Style:     core.Style{FontSize: 12.5},
+						StyleFunc: ui.Colored(colors.Muted),
+					},
+				},
+			})
+		}
+		headerRows = append(headerRows,
+			box(
+				core.Style{Direction: core.Row, Gap: 8},
+				ui.Button{Text: albumLabel, Icon: lucide.Images, Variant: ui.ButtonPrimary, Flex: 1, OnPress: client.album},
+				ui.Button{Text: "本地短剧", Icon: lucide.Clapperboard, Variant: ui.ButtonSecondary, Flex: 1, OnPress: client.pickSeriesRoot},
+			),
+			box(
+				core.Style{Direction: core.Row, Gap: 8},
+				ui.Button{Text: "打开文件夹", Icon: lucide.FolderOpen, Variant: ui.ButtonSecondary, Flex: 1, OnPress: client.pickDirectory},
+				ui.Button{Text: "媒体源", Icon: lucide.FolderKanban, Variant: ui.ButtonSecondary, Flex: 1, OnPress: func() { client.show("sources") }},
+			),
+		)
+		header = core.View{TestID: "home-header", Style: core.Style{Gap: 8}, Children: headerRows}
+	} else {
+		header = box(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
+			title(cx, "AcayFlower", 24, colors.Text), box(fill),
+			ui.Button{Text: albumLabel, Icon: lucide.Images, Variant: ui.ButtonSecondary, OnPress: client.album},
+			ui.Button{Text: "本地短剧", Icon: lucide.Clapperboard, Variant: ui.ButtonPrimary, OnPress: client.pickSeriesRoot},
+			ui.Button{Text: "打开文件夹", Icon: lucide.FolderOpen, Variant: ui.ButtonSecondary, OnPress: client.pickDirectory},
+			pillIcon(cx, "切换与管理媒体源", lucide.FolderKanban, nil, colors.Muted, func() { client.show("sources") }),
+			pillIcon(cx, "设置", lucide.Settings, nil, colors.Muted, func() { client.show("sort") }))
+	}
 	rows := core.Dynamic(func(*core.Scope) core.Node {
 		_ = client.homeRev.Get()
 		books := client.homeBooks()
@@ -173,8 +206,17 @@ func (client *app) homeWelcomeView() core.Node {
 		if width <= 0 {
 			return nil
 		}
+		gap := core.Points(24)
+		sidePad := core.Points(12)
+		if onMobile {
+			gap = 14
+			sidePad = 8
+		}
 		columns := max(2, int(width/174))
-		cardWidth := min(core.Points(166), width/core.Points(columns)-24)
+		cardWidth := min(core.Points(166), (width-sidePad*2-gap*core.Points(columns-1))/core.Points(columns))
+		if cardWidth < 80 {
+			cardWidth = 80
+		}
 		var content []core.Node
 		for start := 0; start < len(books) || start == 0; start += columns {
 			var cards []core.Node
@@ -190,7 +232,7 @@ func (client *app) homeWelcomeView() core.Node {
 				cards = append(cards, ui.Text("添加目录或短剧开始观看", 14, ui.Medium, colors.Muted))
 			}
 			content = append(content,
-				box(core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 24, Padding: core.Edges{Top: 26, Left: 12, Right: 12}, MinHeight: core.Pt(138)}, cards...),
+				box(core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: gap, Padding: core.Edges{Top: 22, Left: sidePad, Right: sidePad}, MinHeight: core.Pt(138)}, cards...),
 				core.View{Style: core.Style{Height: core.Pt(17), CornerRadius: 3, ShadowColor: core.RGBA(0x281408, .40), ShadowOffset: core.Point{Y: 5}, ShadowRadius: 7}, Children: []core.Node{core.Image{Style: layer(), ResizeMode: core.Stretch, Source: core.ImageSource{Pixels: shelfWood()}}}},
 			)
 			if expanded.id != "" {
@@ -199,11 +241,44 @@ func (client *app) homeWelcomeView() core.Node {
 		}
 		return box(core.Style{}, content...)
 	})
-	bottom := core.Points(36)
-	if mobile.IsAvailable(client.cx) {
-		bottom += ui.TabBarInset(client.cx)
+	scrollStyle := layer()
+	if underNav {
+		scrollStyle = fill
 	}
-	return core.Scroll{Style: layer().Merge(core.Style{Padding: core.Edges{Top: 62, Left: 22, Right: 22, Bottom: bottom}}), Children: []core.Node{
-		header, core.View{OnLayout: func(bounds core.Bounds) { available.Set(bounds.Size.Width) }, Children: []core.Node{rows}},
-	}}
+	return core.Scroll{
+		Ref:    scrollRef,
+		TestID: "home-scroll",
+		Style:  scrollStyle,
+		StyleFunc: func() core.Style {
+			return core.Style{Background: colors.Background()}
+		},
+		Children: []core.Node{
+			core.View{
+				StyleFunc: func() core.Style {
+					if !onMobile {
+						return core.Style{Padding: core.Edges{Top: 62, Left: 22, Right: 22, Bottom: 36}}
+					}
+					top := core.Points(12)
+					if !underNav {
+						top = mobileTopBarClearance(cx) + 8
+					}
+					return core.Style{
+						Padding: core.Edges{
+							Top:    top,
+							Left:   16,
+							Right:  16,
+							Bottom: 28 + mobileBottomClearance(cx),
+						},
+					}
+				},
+				Children: []core.Node{
+					header,
+					core.View{
+						OnLayout: func(bounds core.Bounds) { available.Set(bounds.Size.Width) },
+						Children: []core.Node{rows},
+					},
+				},
+			},
+		},
+	}
 }

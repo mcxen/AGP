@@ -1,6 +1,6 @@
 name: AcayFlower
 id: com.mcxen.acayflower
-version: 0.5.0
+version: 0.5.1
 copyright: "© 2026 mcxen (GNU AGPL v3)"
 licenses:
   allow: [modernc.org/memory, modernc.org/sqlite]

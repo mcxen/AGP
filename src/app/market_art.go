@@ -238,7 +238,7 @@ func (client *app) marketIcon(market plugin.MarketSource, item plugin.MarketWidg
 	if sig == nil {
 		return icon
 	}
-	return box(core.Style{Width: core.Pt(38), Height: core.Pt(38), CornerRadius: 8, Overflow: core.Hidden, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+	return box(core.Style{Width: core.Pt(38), Height: core.Pt(38), CornerRadius: 8, Overflow: core.Hidden, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 		icon, core.Image{Style: layer(), ResizeMode: core.Cover, SourceFunc: sig.Get})
 }
 
@@ -260,7 +260,7 @@ func (client *app) marketHighlights(market plugin.MarketSource) core.Node {
 		}
 		mediaCount++
 		cards = append(cards, core.View{
-			Label: "查看 " + item.Name, Style: fill.Merge(core.Style{Height: core.Pt(100), CornerRadius: 11, Overflow: core.Hidden, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
+			Label: "查看 " + item.Name, Style: fill.Merge(core.Style{FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Height: core.Pt(100), CornerRadius: 11, Overflow: core.Hidden, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
 			StyleFunc: ui.Filled(colors.Raised),
 			OnPress:   func(core.PressEvent) { client.market.search = item.Name; client.bumpMarket() },
 			Children: []core.Node{

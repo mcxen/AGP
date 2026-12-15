@@ -144,7 +144,7 @@ func (client *app) sideInspector() core.Node {
 		case 2:
 			return client.inspectorHomeTab()
 		default:
-			return client.inspectorPlaylistTab()
+			return client.inspectorPlaylistTab(client.cx)
 		}
 	})
 
@@ -165,8 +165,8 @@ func (client *app) sideInspector() core.Node {
 }
 
 // inspectorPlaylistTab renders category/page chips, search bar, and virtualized playlist.
-func (client *app) inspectorPlaylistTab() core.Node {
-	colors := ui.ColorsOf(client.cx)
+func (client *app) inspectorPlaylistTab(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
 
 	catStrip := core.Dynamic(func(*core.Scope) core.Node {
 		_ = client.sourceRev.Get()
@@ -215,7 +215,7 @@ func (client *app) inspectorPlaylistTab() core.Node {
 		pillIcon(client.cx, "目录排序", lucide.ListFilter, nil, colors.Muted, func() { client.show("librarySettings") }),
 	)
 
-	return box(fill, searchBox, catStrip, client.virtualQueueList(&client.queueRef))
+	return box(fill, searchBox, catStrip, client.virtualQueueList(cx, &client.queueRef))
 }
 
 // inspectorDetailTab displays full post metadata, caption text, resolution/maximize metrics,

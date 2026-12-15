@@ -166,16 +166,20 @@ func gridColumnCount(width core.Points) int {
 }
 
 // masonryView renders the responsive waterfall/masonry wall of all videos & photo groups.
-func (client *app) masonryView(stageSize *core.Signal[core.Size], scrollRef *core.Ref) core.Node {
-	colors := ui.ColorsOf(client.cx)
-	onMobile := mobile.IsAvailable(client.cx)
+func (client *app) masonryView(cx *core.Scope, stageSize *core.Signal[core.Size], scrollRef *core.Ref) core.Node {
+	colors := ui.ColorsOf(cx)
+	onMobile := mobile.IsAvailable(cx)
 	return core.Dynamic(func(*core.Scope) core.Node {
 		_ = client.listRev.Get()
 		_ = client.gridRev.Get()
 		limit := client.gridLimit.Get()
 		width := stageSize.Get().Width
 		if width <= 0 {
-			width = 960
+			if w := cx.Env().Window().Width; w > 0 {
+				width = w
+			} else {
+				width = 960
+			}
 		}
 
 		total := client.queueCount()
@@ -188,8 +192,12 @@ func (client *app) masonryView(stageSize *core.Signal[core.Size], scrollRef *cor
 		client.probeGridAspects(shown)
 
 		cols := gridColumnCount(width)
-		const padX core.Points = 16
-		const colGap core.Points = 12
+		padX := core.Points(16)
+		colGap := core.Points(12)
+		if onMobile {
+			padX = 12
+			colGap = 10
+		}
 		availW := max(core.Points(240), width-2*padX-colGap*core.Points(cols-1))
 		colW := availW / core.Points(cols)
 
@@ -208,6 +216,7 @@ func (client *app) masonryView(stageSize *core.Signal[core.Size], scrollRef *cor
 					FlexGrow:   1,
 					FlexShrink: core.Shrink(1),
 					FlexBasis:  core.Pt(0),
+					MinWidth:   core.Pt(0),
 					Gap:        colGap,
 				},
 				Children: cards,
@@ -228,7 +237,7 @@ func (client *app) masonryView(stageSize *core.Signal[core.Size], scrollRef *cor
 						Label: fmt.Sprintf("继续加载（剩余 %d 项）", remaining),
 						Style: core.Style{
 							Padding:      core.Symmetric(8, 18),
-							FocusVisible: ui.FocusRing(client.cx, 2),
+							FocusVisible: ui.FocusRing(cx, 2),
 						},
 						StyleFunc: func() core.Style {
 							return client.frostedPillStyle(18)
@@ -255,24 +264,28 @@ func (client *app) masonryView(stageSize *core.Signal[core.Size], scrollRef *cor
 		return core.Scroll{
 			Ref:   scrollRef,
 			Style: fill,
-			StyleFunc: func() core.Style {
-				top := core.Points(58)
-				bottom := core.Points(24)
-				if onMobile {
-					top = 12
-					bottom = 24 + ui.TabBarInset(client.cx)
-				}
-				return core.Style{
-					Padding: core.Edges{Top: top, Left: padX, Right: padX, Bottom: bottom},
-				}
-			},
 			OnScroll: func(ev core.ScrollEvent) {
 				if shown < total && ev.ContentSize.Height > 0 &&
 					ev.Offset.Y+ev.Size.Height >= ev.ContentSize.Height-320 {
 					client.gridLimit.Set(shown + gridPageStep)
 				}
 			},
-			Children: content,
+			Children: []core.Node{
+				core.View{
+					StyleFunc: func() core.Style {
+						top := core.Points(58)
+						bottom := core.Points(24)
+						if onMobile {
+							top = 8
+							bottom = 24 + mobileBottomClearance(cx)
+						}
+						return core.Style{
+							Padding: core.Edges{Top: top, Left: padX, Right: padX, Bottom: bottom},
+						}
+					},
+					Children: content,
+				},
+			},
 		}
 	})
 }
