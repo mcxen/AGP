@@ -72,10 +72,10 @@ func masonryColumns(count, cols int, ratioAt func(int) float64) [][]int {
 // probeGridAspects asynchronously probes aspect ratios for visible masonry items
 // in parallel and triggers a single batched UI refresh.
 func (client *app) probeGridAspects(limit int) {
-	if len(client.groups) == 0 {
+	if client.queueCount() == 0 {
 		return
 	}
-	end := min(len(client.groups), limit)
+	end := min(client.queueCount(), limit)
 	type job struct {
 		key  string
 		path string
@@ -83,7 +83,7 @@ func (client *app) probeGridAspects(limit int) {
 	var todo []job
 	client.aspectMu.RLock()
 	for i := 0; i < end; i++ {
-		cover := client.groups[i][0]
+		cover := client.queueGroup(i)[0]
 		if cover.Kind != source.Image || !filepath.IsAbs(cover.URI) {
 			continue
 		}
@@ -178,9 +178,10 @@ func (client *app) masonryView(stageSize *core.Signal[core.Size], scrollRef *cor
 			width = 960
 		}
 
-		total := len(client.groups)
+		total := client.queueCount()
 		if total == 0 {
-			return nil
+			return box(fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
+				ui.Text("没有匹配项目", 14, ui.Medium, colors.Muted))
 		}
 
 		shown := min(total, limit)
@@ -193,7 +194,7 @@ func (client *app) masonryView(stageSize *core.Signal[core.Size], scrollRef *cor
 		colW := availW / core.Points(cols)
 
 		buckets := masonryColumns(shown, cols, func(i int) float64 {
-			return client.itemAspect(client.groups[i][0])
+			return client.itemAspect(client.queueGroup(i)[0])
 		})
 
 		columns := make([]core.Node, cols)
@@ -275,7 +276,7 @@ func (client *app) masonryView(stageSize *core.Signal[core.Size], scrollRef *cor
 
 func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 	colors := ui.ColorsOf(client.cx)
-	batch := client.groups[rowIndex]
+	batch := client.queueGroup(rowIndex)
 	cover := batch[0]
 	ratio := client.itemAspect(cover)
 	cardH := max(core.Points(110), colWidth*core.Points(ratio))
@@ -283,22 +284,15 @@ func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 	stageWhite := core.RGB(0xffffff)
 
 	var mediaNode core.Node
-	if !isVideo && filepath.IsAbs(cover.URI) {
-		mediaNode = core.Image{
-			Style:      layer(),
-			ResizeMode: core.Cover,
-			MaxPixels:  440,
-			Source:     core.ImageSource{URI: cover.URI},
-		}
-	} else if !isVideo && cover.Read != nil && cover.URI != "" {
-		sig := client.thumbs.GetRemote(cover.URI, cover.Read)
+	if filepath.IsAbs(cover.URI) {
+		sig := client.thumbs.localThumbnail(cover.URI, cover.Size, cover.Modified.UnixNano(), "")
 		mediaNode = core.Image{
 			Style:      layer(),
 			ResizeMode: core.Cover,
 			SourceFunc: sig.Get,
 		}
-	} else if isVideo && filepath.IsAbs(cover.URI) && client.cx.Env().Desktop() {
-		sig := client.thumbs.Get(cover.URI)
+	} else if !isVideo && cover.Read != nil && cover.URI != "" {
+		sig := client.thumbs.webThumbnail(remoteThumbKey(client.store.Key(), cover.URI), cover.Read)
 		mediaNode = core.Image{
 			Style:      layer(),
 			ResizeMode: core.Cover,
@@ -479,14 +473,14 @@ func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 					ShadowRadius: 12,
 				},
 			}
-			if client.rowSig.Get() == rowIndex {
+			if client.queueActive(rowIndex) {
 				s.BorderWidth = 2
 				s.BorderColor = colors.Accent()
 			}
 			return s
 		},
 		OnPress: func(core.PressEvent) {
-			client.openFromGrid(rowIndex)
+			client.openQueueItem(rowIndex)
 		},
 		OnContextMenu: func(event core.ContextMenuEvent) {
 			client.openItemContextMenu(cover, rowIndex, event.PagePosition)

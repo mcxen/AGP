@@ -7,6 +7,7 @@ import (
 	"hash/maphash"
 	"image"
 	"image/color"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -70,10 +71,85 @@ func TestArrangeGroupingAndCursor(t *testing.T) {
 		t.Fatalf("step down = %+v, want {2, 0}", down)
 	}
 
+	previous := cursor{Row: 2, Column: 0}.neighbor(groups, -1)
+	if previous != (cursor{Row: 1, Column: 2}) {
+		t.Fatalf("neighbor previous = %+v, want {1, 2}", previous)
+	}
+	nextNeighbor := cursor{Row: 1, Column: 2}.neighbor(groups, 1)
+	if nextNeighbor != (cursor{Row: 2, Column: 0}) {
+		t.Fatalf("neighbor next = %+v, want {2, 0}", nextNeighbor)
+	}
+
 	// Separate mode keeps every image in its own row.
 	sep, _ := arrange(items, rule{Order: 0, Separate: true}, maphash.MakeSeed())
 	if len(sep) != 5 {
 		t.Fatalf("separate len(groups) = %d, want 5", len(sep))
+	}
+}
+
+func TestHistoryCacheRoundTrip(t *testing.T) {
+	cachePath := filepath.Join(t.TempDir(), "history.sqlite3")
+	cache := openHistoryCache(cachePath)
+	if cache == nil {
+		t.Fatal("expected SQLite history cache")
+	}
+	updated := time.Now().Truncate(time.Second)
+	progress := MediaProgress{
+		Key:       "local:/tmp\x00movie.mp4",
+		SourceKey: "local:/tmp",
+		ItemID:    "movie.mp4",
+		Name:      "movie.mp4",
+		Kind:      string(source.Video),
+		Position:  42,
+		Duration:  120,
+		Updated:   updated,
+	}
+	if err := cache.saveProgress(progress); err != nil {
+		t.Fatalf("saveProgress: %v", err)
+	}
+	if err := cache.saveHomeSource(homeSourceSnapshot{
+		SourceKey: progress.SourceKey,
+		Target:    "/tmp",
+		Title:     "tmp",
+		Kind:      "local",
+		Last:      progress,
+		Updated:   updated,
+	}); err != nil {
+		t.Fatalf("saveHomeSource: %v", err)
+	}
+	cache.close()
+
+	reopened := openHistoryCache(cachePath)
+	if reopened == nil {
+		t.Fatal("expected reopened SQLite history cache")
+	}
+	defer reopened.close()
+	progressRows, err := reopened.loadProgress()
+	if err != nil || len(progressRows) != 1 || progressRows[0].Name != progress.Name {
+		t.Fatalf("loadProgress = %+v, %v", progressRows, err)
+	}
+	sourceRows, err := reopened.loadHomeSources()
+	if err != nil || len(sourceRows) != 1 || sourceRows[0].Last.Name != progress.Name {
+		t.Fatalf("loadHomeSources = %+v, %v", sourceRows, err)
+	}
+}
+
+func TestImageLRUIsBoundedAndTouchAware(t *testing.T) {
+	cache := newImageLRU(2, 1<<20)
+	makeImage := func(size int) *image.RGBA {
+		return image.NewRGBA(image.Rect(0, 0, size, size))
+	}
+	cache.Put("a", makeImage(2), nil)
+	cache.Put("b", makeImage(2), nil)
+	if _, ok := cache.Get("a"); !ok {
+		t.Fatal("expected image a to be cached")
+	}
+	cache.Put("c", makeImage(2), nil)
+	if _, ok := cache.Get("b"); ok {
+		t.Fatal("expected least-recently-used image b to be evicted")
+	}
+	if _, ok := cache.Get("a"); !ok {
+		t.Fatal("expected touched image a to remain cached")
 	}
 }
 
@@ -371,6 +447,40 @@ func TestPhotoCarouselHorizontalBars(t *testing.T) {
 	}
 }
 
+func TestHomeBookShelfExpands(t *testing.T) {
+	root := t.TempDir()
+	show := filepath.Join(root, "书架剧")
+	if err := os.Mkdir(show, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(show, "01.mp4"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(t.TempDir(), "library.json")
+	prefs := preferences{
+		Folders:     map[string]rule{},
+		Favorites:   map[string]bool{},
+		Resume:      map[string]float64{},
+		Progress:    map[string]MediaProgress{},
+		SeriesRoots: []string{root},
+	}
+	if err := prefs.save(config); err != nil {
+		t.Fatal(err)
+	}
+	var client *app
+	testApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		client = newApp(cx, config)
+		return client.layout()
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Dark: false}), nsgotest.Size(1200, 780))
+	testApp.WaitUntil(2*time.Second, func() bool {
+		return testApp.FindMounted("id:home-book-0") != nil
+	})
+	testApp.Press("id:home-book-0")
+	testApp.WaitUntil(3*time.Second, func() bool {
+		return testApp.FindMounted("id:book-preview") != nil
+	})
+}
+
 func TestArrangeExplicitPluginGroups(t *testing.T) {
 	items := []source.Item{
 		{ID: "p2/1", Name: "post2 img", Kind: source.Image, Group: "p2"},
@@ -396,9 +506,11 @@ func TestPluginMarketAndMCPPanel(t *testing.T) {
 		return client.layout()
 	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Dark: false}), nsgotest.Size(1280, 800))
 
-	// Open the unified Plugin Market & MCP dialog and verify all 4 tabs mount cleanly.
 	testApp.Post(func() { client.show("plugins") })
 	testApp.Settle()
+	if testApp.FindMounted("id:settings") == nil || client.settingsTab.GetUntracked() != settingsPlugins || testApp.FindMounted("text:安装插件") == nil {
+		t.Fatal("plugin management should open inside settings")
+	}
 
 	added, err := client.addMarketSource("My Market", "https://market.example.com")
 	if err != nil {
@@ -408,11 +520,23 @@ func TestPluginMarketAndMCPPanel(t *testing.T) {
 		t.Fatalf("expected 4 market sources (3 default + 1 custom), got %d", len(client.marketSources()))
 	}
 
-	// Switch to Upload tab and MCP tab without crashing.
 	testApp.Post(func() { client.pluginTabSig.Set(2) })
 	testApp.Settle()
-	testApp.Post(func() { client.pluginTabSig.Set(3) })
+	testApp.Post(func() { client.settingsTab.Set(settingsMCP) })
 	testApp.Settle()
+	if testApp.FindMounted("label:开启 HTTP MCP 服务器") == nil {
+		t.Fatal("missing MCP controls in settings")
+	}
+	testApp.Post(func() { client.settingsTab.Set(settingsLibrary) })
+	testApp.Settle()
+	if testApp.FindMounted("id:settings-library") == nil {
+		t.Fatal("missing library settings")
+	}
+	testApp.Post(func() { client.settingsTab.Set(settingsPlayback) })
+	testApp.Settle()
+	if testApp.FindMounted("id:settings-playback") == nil {
+		t.Fatal("missing playback settings")
+	}
 
 	if err := client.removeMarketSource(added.ID); err != nil {
 		t.Fatalf("removeMarketSource: %v", err)

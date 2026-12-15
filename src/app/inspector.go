@@ -12,6 +12,99 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
+func (client *app) localHomeCards() []homeSourceSnapshot {
+	cards := make([]homeSourceSnapshot, 0, len(client.prefs.Local))
+	byKey := make(map[string]homeSourceSnapshot, len(client.homeCards))
+	for _, card := range client.homeCards {
+		if card.Kind == "local" {
+			byKey[card.SourceKey] = card
+		}
+	}
+	for _, target := range client.prefs.Local {
+		key := localSourceKey(target)
+		card := byKey[key]
+		card.SourceKey = key
+		card.Target = target
+		card.Kind = "local"
+		if card.Title == "" {
+			card.Title = filepath.Base(target)
+		}
+		if latest, ok := client.prefs.latestProgress(key); ok {
+			card.Last = latest
+		}
+		cards = append(cards, card)
+	}
+	return cards
+}
+
+func formatProgressDuration(seconds float64) string {
+	total := int(seconds)
+	if total < 0 {
+		total = 0
+	}
+	return fmt.Sprintf("%02d:%02d", total/60, total%60)
+}
+
+func progressSummary(progress MediaProgress) string {
+	if progress.Key == "" {
+		return "尚未播放"
+	}
+	if progress.Kind == string(source.Video) && progress.Duration > 0 {
+		percent := int(progress.Position / progress.Duration * 100)
+		if percent < 0 {
+			percent = 0
+		} else if percent > 100 {
+			percent = 100
+		}
+		return fmt.Sprintf("%s · %d%% · %s / %s", progress.Name, percent,
+			formatProgressDuration(progress.Position), formatProgressDuration(progress.Duration))
+	}
+	return progress.Name + " · 已浏览"
+}
+
+func (client *app) homeProgressBar(progress MediaProgress) core.Node {
+	percent := 0.0
+	if progress.Duration > 0 {
+		percent = max(0, min(1, progress.Position/progress.Duration))
+	} else if progress.Key != "" {
+		percent = 1
+	}
+	return core.View{
+		Style: core.Style{Height: core.Pt(4), Width: core.Pct(100), CornerRadius: 2},
+		StyleFunc: func() core.Style {
+			return core.Style{Background: ui.ColorsOf(client.cx).Inset()}
+		},
+		Children: []core.Node{core.View{
+			Style:     core.Style{Height: core.Pt(4), Width: core.Pct(float32(percent * 100)), CornerRadius: 2},
+			StyleFunc: ui.Filled(ui.ColorsOf(client.cx).Accent),
+		}},
+	}
+}
+
+func (client *app) localSourceRow(card homeSourceSnapshot) core.Node {
+	colors := ui.ColorsOf(client.cx)
+	return core.View{
+		Style: core.Style{
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Padding:      core.Symmetric(8, 10),
+			Gap:          10,
+			CornerRadius: 10,
+		},
+		StyleFunc: func() core.Style { return hoverStyle(client.cx) },
+		OnPress:   func(core.PressEvent) { client.openLocalBook(card.Target, card.Last) },
+		Children: []core.Node{
+			ui.Icon(lucide.HardDrive, 15, colors.Muted),
+			box(
+				fill.Merge(core.Style{Gap: 3}),
+				core.Text{Content: card.Title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: core.Style{FontSize: 13, FontWeight: ui.Medium}, StyleFunc: ui.Colored(colors.Text)},
+				core.Text{Content: progressSummary(card.Last), MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)},
+				client.homeProgressBar(card.Last),
+			),
+		},
+	}
+}
+
 // sideInspector renders the native right-hand inspector drawer on Desktop with 3 switchable tabs:
 // 0 = 列表 (Playlist & categories), 1 = 详情 (Current post metadata, attachments & live plugin params), 2 = 首页 (Home subscriptions & sources).
 func (client *app) sideInspector() core.Node {
@@ -112,14 +205,14 @@ func (client *app) inspectorPlaylistTab() core.Node {
 			Value:       client.searchSig.Get,
 			OnChange: func(v string) {
 				client.searchSig.Set(v)
-				client.rebuild()
+				client.refreshQueue()
 			},
 			Style: fill.Merge(core.Style{
 				Height:       core.Pt(32),
 				CornerRadius: 16,
 			}),
 		},
-		pillIcon(client.cx, "排序与设置  S", lucide.ListFilter, nil, colors.Muted, func() { client.show("sort") }),
+		pillIcon(client.cx, "目录排序", lucide.ListFilter, nil, colors.Muted, func() { client.show("librarySettings") }),
 	)
 
 	return box(fill, searchBox, catStrip, client.virtualQueueList(&client.queueRef))
@@ -302,7 +395,7 @@ func (client *app) inspectorDetailTab() core.Node {
 							Variant: ui.ButtonPrimary,
 							Flex:    1,
 							OnPress: func() {
-								client.openPluginWithParams(m.ID, client.paramsForPlugin(m.ID))
+								client.openFeed(m.ID, client.paramsForPlugin(m.ID), true)
 							},
 						},
 						ui.Button{
@@ -335,37 +428,9 @@ func (client *app) inspectorHomeTab() core.Node {
 
 				var nodes []core.Node
 
-				// Quick custom cum.st / plugin creator input card
-				cumDraft := client.paramsForPlugin(plugin.BuiltinCumPluginID)["creator_url"]
-				nodes = append(nodes, inspectorCard(client.cx,
-					ui.Text("快速订阅 cum.st 创作者", 12.5, ui.Semibold, colors.Text),
-					ui.Input{
-						Placeholder:  "https://cum.st/creators/patreon/6255090",
-						DefaultValue: cumDraft,
-						OnChange:     func(v string) { client.setPluginParamDraft(plugin.BuiltinCumPluginID, "creator_url", v) },
-						Style:        core.Style{Height: core.Pt(34)},
-					},
-					box(
-						core.Style{Direction: core.Row, Gap: 8},
-						ui.Button{
-							Text:    "立即打开",
-							Icon:    lucide.Play,
-							Variant: ui.ButtonPrimary,
-							Flex:    1,
-							OnPress: func() {
-								client.openPluginWithParams(plugin.BuiltinCumPluginID, client.paramsForPlugin(plugin.BuiltinCumPluginID))
-							},
-						},
-						ui.Button{
-							Text:    "添加到首页",
-							Icon:    lucide.Plus,
-							Variant: ui.ButtonSecondary,
-							OnPress: func() {
-								client.pinHomePlugin(plugin.BuiltinCumPluginID, client.paramsForPlugin(plugin.BuiltinCumPluginID))
-							},
-						},
-					),
-				))
+				if roots := client.seriesRootRows(); len(roots) > 0 {
+					nodes = append(nodes, inspectorCard(client.cx, append([]core.Node{ui.Text("本地短剧", 12, ui.Semibold, colors.Muted)}, roots...)...))
+				}
 
 				// Pinned Home items
 				if len(client.prefs.HomePins) > 0 {
@@ -404,11 +469,13 @@ func (client *app) inspectorHomeTab() core.Node {
 					box(
 						core.Style{Direction: core.Row, Gap: 8},
 						ui.Button{Text: "本地文件夹", Icon: lucide.FolderOpen, Variant: ui.ButtonSecondary, Flex: 1, OnPress: client.pickDirectory},
-						ui.Button{Text: "插件市场", Icon: lucide.Sparkles, Variant: ui.ButtonSecondary, Flex: 1, OnPress: func() { client.show("plugins") }},
+						ui.Button{Text: "本地短剧", Icon: lucide.Clapperboard, Variant: ui.ButtonSecondary, Flex: 1, OnPress: client.pickSeriesRoot},
 					),
 				}
+				sourceKeys := make(map[string]bool, len(client.sources))
 				for _, s := range client.sources {
 					st := s
+					sourceKeys[st.Key()] = true
 					active := client.store == st
 					srcChildren = append(srcChildren, core.View{
 						Style: core.Style{
@@ -447,29 +514,11 @@ func (client *app) inspectorHomeTab() core.Node {
 						},
 					})
 				}
-				for _, pathStr := range client.prefs.Local {
-					lp := pathStr
-					srcChildren = append(srcChildren, core.View{
-						Style: core.Style{
-							Direction:    core.Row,
-							AlignItems:   core.AlignCenter,
-							Padding:      core.Symmetric(6, 8),
-							Gap:          8,
-							CornerRadius: 8,
-						},
-						StyleFunc: func() core.Style { return hoverStyle(client.cx) },
-						OnPress:   func(core.PressEvent) { client.openPath(lp) },
-						Children: []core.Node{
-							ui.Icon(lucide.Clock, 13, colors.Muted),
-							core.Text{
-								Content:       filepath.Base(lp),
-								MaxLines:      1,
-								EllipsizeMode: core.EllipsizeMiddle,
-								Style:         core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)},
-								StyleFunc:     ui.Colored(colors.Text),
-							},
-						},
-					})
+				for _, card := range client.localHomeCards() {
+					if sourceKeys[card.SourceKey] {
+						continue
+					}
+					srcChildren = append(srcChildren, client.localSourceRow(card))
 				}
 				nodes = append(nodes, inspectorCard(client.cx, srcChildren...))
 
@@ -477,122 +526,6 @@ func (client *app) inspectorHomeTab() core.Node {
 			}),
 		},
 	}
-}
-
-// homeWelcomeView renders the clean Home Management hub on the stage when no media is active.
-func (client *app) homeWelcomeView() core.Node {
-	colors := ui.ColorsOf(client.cx)
-	_ = client.homeRev.Get()
-	_ = client.pluginRev.Get()
-
-	badgeBox := core.View{
-		Style: core.Style{
-			Width:          core.Pt(52),
-			Height:         core.Pt(52),
-			CornerRadius:   16,
-			BorderCurve:    core.BorderCurveContinuous,
-			AlignItems:     core.AlignCenter,
-			JustifyContent: core.JustifyCenter,
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Gradients: []core.Gradient{
-					core.LinearGradient(135, tiktokCyan(client.cx), roseColor(client.cx)),
-				},
-			}
-		},
-		Children: []core.Node{glyph(lucide.Flower(), 26, core.RGB(0xffffff))},
-	}
-
-	var pinRows []core.Node
-	for _, p := range client.prefs.HomePins {
-		pin := p
-		pinRows = append(pinRows, core.View{
-			Style: core.Style{
-				Direction:    core.Row,
-				AlignItems:   core.AlignCenter,
-				Padding:      core.Symmetric(9, 12),
-				Gap:          10,
-				CornerRadius: 12,
-				BorderWidth:  1,
-			},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}.Merge(hoverStyle(client.cx))
-			},
-			OnPress: func(core.PressEvent) { client.openHomePin(pin) },
-			Children: []core.Node{
-				ui.Icon(lucide.Sparkles, 16, colors.Accent),
-				box(
-					fill.Merge(core.Style{Gap: 2}),
-					core.Text{Content: pin.Title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: core.Style{FontSize: 13.5, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
-					core.Text{Content: pin.Sub, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Muted)},
-				),
-				ui.Icon(lucide.Play, 15, colors.Accent),
-				pillIcon(client.cx, "移除置顶", lucide.X, nil, colors.Muted, func() { client.removeHomePin(pin.ID) }),
-			},
-		})
-	}
-
-	cumDraft := client.paramsForPlugin(plugin.BuiltinCumPluginID)["creator_url"]
-	customRow := box(
-		core.Style{Direction: core.Row, Gap: 8},
-		ui.Input{
-			Placeholder:  "输入任意 cum.st 创作者地址（默认 patreon/6255090）",
-			DefaultValue: cumDraft,
-			OnChange:     func(v string) { client.setPluginParamDraft(plugin.BuiltinCumPluginID, "creator_url", v) },
-			Style:        fill.Merge(core.Style{Height: core.Pt(36)}),
-		},
-		ui.Button{
-			Text:    "打开",
-			Icon:    lucide.Play,
-			Variant: ui.ButtonPrimary,
-			OnPress: func() {
-				client.openPluginWithParams(plugin.BuiltinCumPluginID, client.paramsForPlugin(plugin.BuiltinCumPluginID))
-			},
-		},
-	)
-
-	actions := box(
-		core.Style{Direction: core.Row, Gap: 10},
-		ui.Button{Text: "打开文件夹", Icon: lucide.FolderOpen, Variant: ui.ButtonSecondary, Flex: 1, OnPress: client.pickDirectory},
-		ui.Button{Text: "通用插件市场", Icon: lucide.Sparkles, Variant: ui.ButtonSecondary, Flex: 1, OnPress: func() { client.show("plugins") }},
-	)
-
-	children := []core.Node{
-		box(
-			core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12},
-			badgeBox,
-			box(
-				fill.Merge(core.Style{Gap: 3}),
-				title(client.cx, "AcayFlower", 20, colors.Text),
-				core.Text{
-					Content:   "原生全能媒体客户端 · 通用 afp1 插件 · 无裁剪竖/横屏自适应最大化",
-					MaxLines:  2,
-					Style:     core.Style{FontSize: 12, LineHeight: 17},
-					StyleFunc: ui.Colored(colors.Muted),
-				},
-			),
-		),
-	}
-	if len(pinRows) > 0 {
-		children = append(children,
-			ui.Text("首页订阅与置顶", 12, ui.Semibold, colors.Muted),
-			box(core.Style{Gap: 6}, pinRows...),
-		)
-	}
-	children = append(children, customRow, actions)
-
-	card := core.View{
-		Style: core.Style{
-			Padding:  core.Symmetric(22, 24),
-			Gap:      12,
-			Width:    core.Pct(100),
-			MaxWidth: core.Pt(460),
-		},
-		StyleFunc: func() core.Style { return client.modalSurfaceStyle(22) },
-		Children:  children,
-	}
-	return box(layer().Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)}), card)
 }
 
 func inspectorCard(cx *core.Scope, children ...core.Node) core.Node {
@@ -628,7 +561,7 @@ func infoPill(cx *core.Scope, text string, accent bool) core.Node {
 		},
 		Children: []core.Node{
 			core.Text{
-				Content: text,
+				Content:  text,
 				MaxLines: 1,
 				StyleFunc: func() core.Style {
 					c := colors.Muted()

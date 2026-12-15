@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -50,12 +51,28 @@ type HomePin struct {
 	Params map[string]string `json:"params,omitempty"`
 }
 
+// MediaProgress is the last viewed media for a source. It is intentionally
+// compact so the SQLite history cache can restore the Home screen quickly.
+type MediaProgress struct {
+	Key       string    `json:"key"`
+	SourceKey string    `json:"source_key"`
+	ItemID    string    `json:"item_id"`
+	Name      string    `json:"name"`
+	URI       string    `json:"uri,omitempty"`
+	Kind      string    `json:"kind,omitempty"`
+	Position  float64   `json:"position,omitempty"`
+	Duration  float64   `json:"duration,omitempty"`
+	Updated   time.Time `json:"updated,omitempty"`
+}
+
 type preferences struct {
 	Folders         map[string]rule
 	Favorites       map[string]bool
 	History         []string
 	Local           []string
+	SeriesRoots     []string `json:"series_roots,omitempty"`
 	Resume          map[string]float64
+	Progress        map[string]MediaProgress `json:"progress,omitempty"`
 	Volume          float64
 	Rate            float64
 	Loop            *bool
@@ -65,6 +82,7 @@ type preferences struct {
 	GridMode        bool
 	HideLibrary     bool
 	HideQueue       bool
+	SidebarExpanded bool                         `json:"sidebar_expanded,omitempty"`
 	HomeInitialized bool                         `json:"home_initialized,omitempty"`
 	HomePins        []HomePin                    `json:"home_pins,omitempty"`
 	PluginParams    map[string]map[string]string `json:"plugin_params,omitempty"`
@@ -104,6 +122,9 @@ func readPreferences(file string) preferences {
 	if prefs.Resume == nil {
 		prefs.Resume = map[string]float64{}
 	}
+	if prefs.Progress == nil {
+		prefs.Progress = map[string]MediaProgress{}
+	}
 	if prefs.PluginParams == nil {
 		prefs.PluginParams = map[string]map[string]string{}
 	}
@@ -138,12 +159,98 @@ func readPreferences(file string) preferences {
 	return prefs
 }
 
+func localSourceKey(path string) string {
+	if absolute, err := filepath.Abs(path); err == nil {
+		path = absolute
+	}
+	return "local:" + path
+}
+
+func (prefs preferences) latestProgress(sourceKey string) (MediaProgress, bool) {
+	var latest MediaProgress
+	prefix := sourceKey + "\x00"
+	for key, progress := range prefs.Progress {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		if latest.Key == "" || progress.Updated.After(latest.Updated) {
+			latest = progress
+		}
+	}
+	return latest, latest.Key != ""
+}
+
+func (prefs *preferences) migrateCatalog(catalog *source.Collection) {
+	prefix := catalog.Key() + "\x00"
+	byURI := make(map[string]string)
+	for _, items := range catalog.Entries {
+		for _, item := range items {
+			if item.URI == "" {
+				continue
+			}
+			if _, exists := byURI[item.URI]; exists {
+				byURI[item.URI] = ""
+			} else {
+				byURI[item.URI] = item.ID
+			}
+		}
+	}
+	for oldKey, progress := range prefs.Progress {
+		if !strings.HasPrefix(oldKey, prefix+"series-") {
+			continue
+		}
+		id := byURI[progress.URI]
+		if id == "" {
+			continue
+		}
+		key := prefix + id
+		if prefs.Favorites[oldKey] {
+			prefs.Favorites[key] = true
+			delete(prefs.Favorites, oldKey)
+		}
+		for index, entry := range prefs.History {
+			if entry == oldKey {
+				prefs.History[index] = key
+			}
+		}
+		oldDir := prefix + path.Dir(progress.ItemID)
+		newDir := prefix + path.Dir(id)
+		if prior, exists := prefs.Folders[oldDir]; exists && prior.Last == progress.ItemID {
+			if _, saved := prefs.Folders[newDir]; !saved {
+				prior.Last = id
+				prefs.Folders[newDir] = prior
+			}
+		}
+		if current, exists := prefs.Progress[key]; !exists || current.Updated.Before(progress.Updated) {
+			progress.Key, progress.ItemID = key, id
+			prefs.Progress[key] = progress
+			if seconds := prefs.Resume[oldKey]; seconds > 0 {
+				prefs.Resume[key] = seconds
+			}
+		}
+		delete(prefs.Resume, oldKey)
+		delete(prefs.Progress, oldKey)
+	}
+}
+
 func (prefs preferences) save(file string) error {
 	if file == "" {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 		return err
+	}
+	if len(prefs.Progress) > 0 {
+		latest := make(map[string]MediaProgress)
+		for _, progress := range prefs.Progress {
+			if old, exists := latest[progress.SourceKey]; !exists || progress.Updated.After(old.Updated) {
+				latest[progress.SourceKey] = progress
+			}
+		}
+		prefs.Progress = make(map[string]MediaProgress, len(latest))
+		for _, progress := range latest {
+			prefs.Progress[progress.Key] = progress
+		}
 	}
 	data, err := json.Marshal(prefs)
 	if err != nil {
@@ -186,6 +293,28 @@ func (pos cursor) step(groups []group, vertical, horizontal int) cursor {
 		return pos
 	}
 	pos.Column = max(0, min(len(groups[pos.Row])-1, pos.Column+horizontal))
+	return pos
+}
+
+func (pos cursor) neighbor(groups []group, direction int) cursor {
+	if len(groups) == 0 || direction == 0 {
+		return pos
+	}
+	if direction > 0 {
+		if pos.Row >= 0 && pos.Row < len(groups) && pos.Column+1 < len(groups[pos.Row]) {
+			return cursor{Row: pos.Row, Column: pos.Column + 1}
+		}
+		if pos.Row+1 < len(groups) && len(groups[pos.Row+1]) > 0 {
+			return cursor{Row: pos.Row + 1}
+		}
+		return pos
+	}
+	if pos.Row >= 0 && pos.Row < len(groups) && pos.Column > 0 {
+		return cursor{Row: pos.Row, Column: pos.Column - 1}
+	}
+	if pos.Row > 0 && len(groups[pos.Row-1]) > 0 {
+		return cursor{Row: pos.Row - 1, Column: len(groups[pos.Row-1]) - 1}
+	}
 	return pos
 }
 
@@ -270,16 +399,18 @@ func arrange(items []source.Item, pref rule, seed maphash.Seed) ([]group, cursor
 	if len(items) == 0 {
 		return nil, cursor{}
 	}
-	hasExplicitGroup := false
+	var members map[string]group
+	entries := make([]sortEntry, 0, len(items))
 	for _, it := range items {
 		if it.Group != "" {
-			hasExplicitGroup = true
-			break
+			if members == nil {
+				members = make(map[string]group)
+			}
+			members[it.Group] = append(members[it.Group], it)
+			if len(members[it.Group]) > 1 {
+				continue
+			}
 		}
-	}
-
-	entries := make([]sortEntry, len(items))
-	for i, it := range items {
 		e := sortEntry{item: it}
 		switch pref.Order {
 		case 1:
@@ -293,10 +424,10 @@ func arrange(items []source.Item, pref rule, seed maphash.Seed) ([]group, cursor
 		case 5:
 			e.hash = maphash.String(seed, it.ID)
 		}
-		entries[i] = e
+		entries = append(entries, e)
 	}
 	// Preserve native creator feed order for explicit plugin media groups unless user picks a sort mode.
-	if !(hasExplicitGroup && pref.Order == 0 && !pref.Descending) {
+	if members == nil || pref.Order != 0 || pref.Descending {
 		slices.SortStableFunc(entries, func(left, right sortEntry) int {
 			var diff int
 			switch pref.Order {
@@ -324,9 +455,13 @@ func arrange(items []source.Item, pref rule, seed maphash.Seed) ([]group, cursor
 		})
 	}
 	groups := make([]group, 0, len(entries))
-	backing := make([]source.Item, len(entries))
-	for i, entry := range entries {
-		backing[i] = entry.item
+	backing := make([]source.Item, 0, len(items))
+	for _, entry := range entries {
+		if entry.item.Group != "" {
+			backing = append(backing, members[entry.item.Group]...)
+		} else {
+			backing = append(backing, entry.item)
+		}
 	}
 	var pos cursor
 	for i := 0; i < len(backing); {

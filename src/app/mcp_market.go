@@ -19,7 +19,6 @@ import (
 	"github.com/mcxen/AGP/src/plugin"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
@@ -510,19 +509,22 @@ func mcpAIPrompt(m mcpSettings) string {
 	return b.String()
 }
 
-// pluginsDialogBody renders the unified 4-tab Plugin Hub (Installed / Market / Upload / MCP).
 func (client *app) pluginsDialogBody() core.Node {
-	tabs := appSegmented(client.cx, "插件功能切换", []ui.Option[int]{
-		{Value: 0, Label: "已安装"},
-		{Value: 1, Label: "插件市场"},
-		{Value: 2, Label: "上传插件"},
-		{Value: 3, Label: "MCP 接口"},
-	}, client.pluginTabSig.Get, func(tab int) {
-		client.pluginTabSig.Set(tab)
-		if tab == 1 {
-			client.loadMarket(false)
-		}
-	}, true, false)
+	tabs := ui.Tabs[int]{
+		Label: "插件功能切换", Equal: true, Variant: ui.TabsSegmented, Size: ui.SizeSmall,
+		Options: []ui.Option[int]{
+			{Value: 0, Label: "已安装"},
+			{Value: 1, Label: "插件市场"},
+			{Value: 2, Label: "上传插件"},
+		},
+		Value: client.pluginTabSig.Get,
+		OnChange: func(tab int) {
+			client.pluginTabSig.Set(tab)
+			if tab == 1 {
+				client.loadMarket(false)
+			}
+		},
+	}
 
 	body := core.Dynamic(func(*core.Scope) core.Node {
 		switch client.pluginTabSig.Get() {
@@ -530,23 +532,14 @@ func (client *app) pluginsDialogBody() core.Node {
 			return client.pluginMarketTab()
 		case 2:
 			return client.pluginUploadTab()
-		case 3:
-			return client.pluginMCPTab()
 		default:
 			return client.pluginInstalledTab()
 		}
 	})
 
-	content := core.View{
+	return core.View{
 		Style:    core.Style{Gap: 14},
 		Children: []core.Node{tabs, body},
-	}
-	if mobile.IsAvailable(client.cx) {
-		return content
-	}
-	return core.Scroll{
-		Style:    core.Style{MaxHeight: core.Pt(520)},
-		Children: []core.Node{content},
 	}
 }
 

@@ -194,6 +194,23 @@ func TestWebURLValidation(t *testing.T) {
 	}
 }
 
+func TestFailedPluginOpenReturnsNilSource(t *testing.T) {
+	manager := NewManager(t.TempDir())
+	for _, fixture := range []struct{ name, code string }{
+		{"offline.afplugin", `{"protocol":"afp1","manifest":{"id":"offline","type":"feed"},"code":"export default {home() {throw new Error('offline')}};"}`},
+		{"invalid.mjs", sampleCumAdapterMJS},
+	} {
+		manifest, err := manager.SaveSource(fixture.name, fixture.code, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		feed, err := manager.Open(t.Context(), manifest.ID, "invalid", OpenOptions{})
+		if err == nil || feed != nil {
+			t.Fatalf("%s returned source %T with error %v", fixture.name, feed, err)
+		}
+	}
+}
+
 func TestEndToEndPluginManagerAndLazySource(t *testing.T) {
 	var seenReferer string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

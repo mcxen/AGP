@@ -77,15 +77,15 @@ func newEngine(cx *core.Scope, volume, rate float64, loop, fitCover bool, enhanc
 		active:      core.NewSignal(cx, -1),
 		mediaAspect: core.NewSignal(cx, 0.0),
 		ambient:     core.NewSignalFunc(cx, (*image.RGBA)(nil), nil),
-		loading:  core.NewSignal(cx, false),
-		paused:   core.NewSignal(cx, false),
-		muted:    core.NewSignal(cx, false),
-		loop:     core.NewSignal(cx, loop),
-		rate:     core.NewSignal(cx, rate),
-		volume:   core.NewSignal(cx, volume),
-		fitCover: core.NewSignal(cx, fitCover),
-		enhance:  core.NewSignal(cx, enhance),
-		imgCache: newImageLRU(16, 72<<20),
+		loading:     core.NewSignal(cx, false),
+		paused:      core.NewSignal(cx, false),
+		muted:       core.NewSignal(cx, false),
+		loop:        core.NewSignal(cx, loop),
+		rate:        core.NewSignal(cx, rate),
+		volume:      core.NewSignal(cx, volume),
+		fitCover:    core.NewSignal(cx, fitCover),
+		enhance:     core.NewSignal(cx, enhance),
+		imgCache:    newImageLRU(16, 72<<20),
 	}
 	for index := range eng.slots {
 		eng.slots[index] = slot{
@@ -198,7 +198,7 @@ func (eng *engine) clear() {
 	}
 }
 
-func (eng *engine) pickSlot(protectKey string) int {
+func (eng *engine) pickSlot(protectKeys ...string) int {
 	active := eng.active.GetUntracked()
 	// First prefer an empty non-active slot.
 	for i := range eng.slots {
@@ -212,7 +212,14 @@ func (eng *engine) pickSlot(protectKey string) int {
 		if i == active {
 			continue
 		}
-		if protectKey != "" && eng.slots[i].key == protectKey {
+		protected := false
+		for _, protectKey := range protectKeys {
+			if protectKey != "" && eng.slots[i].key == protectKey {
+				protected = true
+				break
+			}
+		}
+		if protected {
 			continue
 		}
 		if best < 0 || eng.slots[i].lastUsed < eng.slots[best].lastUsed {
@@ -274,7 +281,7 @@ func (eng *engine) switchTo(key string, item source.Item) {
 	// Fast path 3: decoded image in LRU cache -> instant 0ms switch!
 	if item.Kind == source.Image {
 		if hit, ok := eng.imgCache.Get(key); ok {
-			index := eng.pickSlot(eng.prevKey)
+			index := eng.pickSlot(eng.prevKey, key)
 			buf := &eng.slots[index]
 			buf.stop()
 			eng.clock++
@@ -301,14 +308,19 @@ func (eng *engine) switchTo(key string, item source.Item) {
 		eng.load(key, item, eng.prevKey)
 		return
 	}
-	eng.cx.AfterFunc(20*time.Millisecond, func() {
-		if serial == eng.serial {
-			eng.load(key, item, eng.prevKey)
+	eng.cx.Post(func() {
+		if serial != eng.serial {
+			return
 		}
+		eng.cx.AfterFunc(20*time.Millisecond, func() {
+			if serial == eng.serial {
+				eng.load(key, item, eng.prevKey)
+			}
+		})
 	})
 }
 
-func (eng *engine) preload(key string, item source.Item) {
+func (eng *engine) preload(key string, item source.Item, protectKeys ...string) {
 	if item.ID == "" || key == "" {
 		return
 	}
@@ -324,10 +336,20 @@ func (eng *engine) preload(key string, item source.Item) {
 			return
 		}
 	}
-	eng.load(key, item, eng.prevKey)
+	eng.load(key, item, append([]string{eng.prevKey}, protectKeys...)...)
 }
 
-func (eng *engine) load(key string, item source.Item, protectKey string) {
+func (eng *engine) preloadContext(previousKey string, previous source.Item, nextKey string, next source.Item) {
+	current := eng.target
+	if previous.ID != "" {
+		eng.preload(previousKey, previous, current, nextKey)
+	}
+	if next.ID != "" {
+		eng.preload(nextKey, next, current, previousKey)
+	}
+}
+
+func (eng *engine) load(key string, item source.Item, protectKeys ...string) {
 	if item.ID == "" || key == "" {
 		return
 	}
@@ -339,7 +361,7 @@ func (eng *engine) load(key string, item source.Item, protectKey string) {
 			return
 		}
 	}
-	index := eng.pickSlot(protectKey)
+	index := eng.pickSlot(protectKeys...)
 	buffer := &eng.slots[index]
 	buffer.stop()
 	eng.clock++

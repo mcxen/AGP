@@ -454,7 +454,11 @@ func (m *Manager) OpenWithParams(ctx context.Context, id string, params map[stri
 		if query == "" && len(pkg.Manifest.Inputs) == 0 {
 			query = strings.TrimSpace(merged["input"])
 		}
-		return OpenAFPMediaSourceWithParams(ctx, pkg, query, merged)
+		feed, err := OpenAFPMediaSourceWithParams(ctx, pkg, query, merged)
+		if err != nil {
+			return nil, err
+		}
+		return feed, nil
 	}
 	input := strings.TrimSpace(params["input"])
 	if input == "" {
@@ -469,7 +473,11 @@ func (m *Manager) OpenWithParams(ctx context.Context, id string, params map[stri
 	if err != nil {
 		return nil, err
 	}
-	return OpenMediaSource(ctx, manifest, script, input, opts)
+	feed, err := OpenMediaSource(ctx, manifest, script, input, opts)
+	if err != nil {
+		return nil, err
+	}
+	return feed, nil
 }
 
 func fetchPluginResource(ctx context.Context, rawURL string, _ bool) ([]byte, error) {

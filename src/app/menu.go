@@ -164,7 +164,7 @@ func (client *app) installMenus() {
 				Items: []desktop.MenuItem{
 					{Label: "关于 AcayFlower", Role: desktop.MenuAbout},
 					{Separator: true},
-					{Label: "文件夹与播放设置…", Icon: menuIcon(lucide.SlidersHorizontal()), Shortcut: "mod+,", OnSelect: func() { client.show("sort") }},
+					{Label: "设置…", Icon: menuIcon(lucide.Settings()), Shortcut: "mod+,", OnSelect: func() { client.show("sort") }},
 					{Separator: true},
 					{Label: "隐藏 AcayFlower", Role: desktop.MenuHide},
 					{Label: "隐藏其他", Role: desktop.MenuHideOthers},
@@ -180,7 +180,7 @@ func (client *app) installMenus() {
 					{Label: "选择视频和图片…", Icon: menuIcon(lucide.Film()), OnSelect: func() { client.pickFiles(false) }},
 					{Label: "连接 SMB 服务器…", Icon: menuIcon(lucide.HardDrive()), OnSelect: func() { client.show("smb") }},
 					{Label: "短剧目录订阅…", Icon: menuIcon(lucide.Clapperboard()), OnSelect: func() { client.show("drama") }},
-					{Label: "MoeJS 媒体插件…", Icon: menuIcon(lucide.Sparkles()), OnSelect: func() { client.show("plugins") }},
+					{Label: "选择本地短剧根目录…", Icon: menuIcon(lucide.Clapperboard()), OnSelect: client.pickSeriesRoot},
 					{Separator: true},
 					{Label: "刷新当前目录", Icon: menuIcon(lucide.RefreshCw()), Shortcut: "mod+r", Disabled: client.store == nil, OnSelect: func() {
 						if client.store != nil {
@@ -284,11 +284,11 @@ func (client *app) openItemContextMenu(item source.Item, rowIndex int, at core.P
 		favLabel = "取消收藏"
 	}
 	items := []desktop.MenuItem{}
-	if rowIndex >= 0 && rowIndex != client.pos.Row {
+	if rowIndex >= 0 && (client.gridMode.GetUntracked() || rowIndex != client.queueIndex()) {
 		items = append(items, desktop.MenuItem{
 			Label:    "立即播放",
 			Icon:     menuIcon(lucide.Play()),
-			OnSelect: func() { client.jumpTo(rowIndex, 0) },
+			OnSelect: func() { client.openQueueItem(rowIndex) },
 		})
 	} else if item.Kind == source.Video {
 		playLabel := "暂停"

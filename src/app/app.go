@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/maphash"
 	"image"
+	"io/fs"
 	"math"
 	"net/url"
 	"os"
@@ -43,87 +44,101 @@ type hudBadge struct {
 }
 
 type app struct {
-	cx       *core.Scope
-	engine   *engine
-	thumbs   *thumbPool
-	plugins  *plugin.Manager
-	toaster  *ui.Toaster
-	queueRef core.Ref
+	cx           *core.Scope
+	engine       *engine
+	thumbs       *thumbPool
+	plugins      *plugin.Manager
+	pluginsReady chan struct{}
+	cache        *historyCache
+	toaster      *ui.Toaster
+	queueRef     core.Ref
 
-	rowSig      *core.Signal[int]
-	colSig      *core.Signal[int]
-	listRev      *core.Signal[int]
+	rowSig          *core.Signal[int]
+	colSig          *core.Signal[int]
+	listRev         *core.Signal[int]
 	sourceRev       *core.Signal[int]
 	pluginRev       *core.Signal[int]
 	marketRev       *core.Signal[int]
 	mcpRev          *core.Signal[int]
 	homeRev         *core.Signal[int]
 	pluginTabSig    *core.Signal[int]
+	settingsTab     *core.Signal[int]
 	inspectorTabSig *core.Signal[int]
 	favRev          *core.Signal[int]
-	panelSig    *core.Signal[string]
-	filterSig   *core.Signal[string]
-	searchSig   *core.Signal[string]
-	compact     *core.Signal[bool]
-	focus       *core.Signal[bool]
-	hideLibrary *core.Signal[bool]
-	hideQueue   *core.Signal[bool]
-	hudSig      *core.Signal[hudBadge]
-	hudVisible  *core.Signal[bool]
-	autoHide    *core.Signal[bool]
-	boostSig    *core.Signal[float64]
-	sleepText   *core.Signal[string]
-	gridMode    *core.Signal[bool]
-	gridLimit   *core.Signal[int]
-	gridRev     *core.Signal[int]
-	mobileTab   *core.Signal[int]
-	mobileNav   *base.Nav[string]
+	panelSig        *core.Signal[string]
+	filterSig       *core.Signal[string]
+	searchSig       *core.Signal[string]
+	compact         *core.Signal[bool]
+	focus           *core.Signal[bool]
+	hideLibrary     *core.Signal[bool]
+	hideQueue       *core.Signal[bool]
+	hudSig          *core.Signal[hudBadge]
+	hudVisible      *core.Signal[bool]
+	autoHide        *core.Signal[bool]
+	boostSig        *core.Signal[float64]
+	sleepText       *core.Signal[string]
+	gridMode        *core.Signal[bool]
+	gridLimit       *core.Signal[int]
+	gridRev         *core.Signal[int]
+	mobileTab       *core.Signal[int]
+	mobileNav       *base.Nav[string]
+	sidebarExpanded *core.Signal[bool]
 
-	prefs          preferences
-	config         string
-	sources        []source.Source
-	store          source.Source
-	dir            string
-	folders        []source.Item
-	items          []source.Item
-	groups         []group
-	pos            cursor
-	seed           maphash.Seed
-	scanCancel     context.CancelFunc
-	scanID         uint64
-	saveLater      func() bool
-	hudCancel      func() bool
-	hudHideCancel  func() bool
-	hudHovering    bool
-	hudSeq         uint64
-	holdCancel     func() bool
-	boostPrevRate  float64
-	boostConsumed  bool
-	sleepCancel    func() bool
-	sleepAfterItem bool
-	sleepUntil     time.Time
-	awakeRelease   func()
-	temporary      []string
-	wheelX         float64
-	wheelY         float64
-	wheelAt        time.Time
-	wheelClaim     bool
+	prefs               preferences
+	config              string
+	sources             []source.Source
+	store               source.Source
+	shelf               *seriesShelf
+	expandedBook        string
+	preview             bookPreview
+	bookArt             map[string]bookCover
+	feeds               map[string]feedSession
+	playing             source.Item
+	dir                 string
+	folders             []source.Item
+	items               []source.Item
+	groups              []group
+	filtered            []cursor
+	pos                 cursor
+	seed                maphash.Seed
+	scanCancel          context.CancelFunc
+	mediaCtx            context.Context
+	cancelMedia         context.CancelFunc
+	scanID              uint64
+	saveLater           func() bool
+	hudCancel           func() bool
+	hudHideCancel       func() bool
+	hudHovering         bool
+	hudSeq              uint64
+	holdCancel          func() bool
+	boostPrevRate       float64
+	boostConsumed       bool
+	sleepCancel         func() bool
+	sleepAfterItem      bool
+	sleepUntil          time.Time
+	awakeRelease        func()
+	temporary           []string
+	wheelX              float64
+	wheelY              float64
+	wheelAt             time.Time
+	wheelClaim          bool
 	form                [5]string
 	subscription        string
 	pluginInstallInput  string
 	pluginCreatorInputs map[string]string
 	pluginParamDrafts   map[string]map[string]string
 	expandingGroups     map[string]bool
+	homeCards           []homeSourceSnapshot
 	market              marketState
 	mcp                 mcpRunner
 	mcpPortInput        string
 	mcpPublicInput      string
 	provider            int
-	generation     uint64
-	exifCache      map[string]time.Time
-	exifGen        uint64
-	aspectMu       sync.RWMutex
-	aspectCache    map[string]float64
+	generation          uint64
+	exifCache           map[string]time.Time
+	exifGen             uint64
+	aspectMu            sync.RWMutex
+	aspectCache         map[string]float64
 }
 
 func WindowOptions() []nsgo.Option {
@@ -173,16 +188,17 @@ func Root(cx *core.Scope) core.Node {
 	}
 	config := filepath.Join(root, "AcayFlower", "library.json")
 	client := newApp(cx, config)
-	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+	if len(os.Args) > 2 && os.Args[1] == "--series" {
+		client.openSeriesRoot(os.Args[2])
+	} else if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
 		client.openPath(os.Args[1])
-	} else if len(client.prefs.Local) > 0 && cx.Env().Desktop() {
-		client.openPath(client.prefs.Local[0])
 	}
 	return client.layout()
 }
 
 func newApp(cx *core.Scope, config string) *app {
 	prefs := readPreferences(config)
+	cache := openHistoryCache(filepath.Join(filepath.Dir(config), "history.sqlite3"))
 
 	// Enable native system controls (NSSwitch/UISwitch/Material 3), adaptive sheets on mobile, and touch sizing.
 	ui.SetAdapt(cx, ui.Adapt{
@@ -229,9 +245,9 @@ func newApp(cx *core.Scope, config string) *app {
 	cx.SetTheme(theme)
 
 	client := &app{
-		cx:          cx,
-		config:      config,
-		prefs:       prefs,
+		cx:                  cx,
+		config:              config,
+		prefs:               prefs,
 		rowSig:              core.NewSignal(cx, 0),
 		colSig:              core.NewSignal(cx, 0),
 		listRev:             core.NewSignal(cx, 0),
@@ -241,28 +257,32 @@ func newApp(cx *core.Scope, config string) *app {
 		mcpRev:              core.NewSignal(cx, 0),
 		homeRev:             core.NewSignal(cx, 0),
 		pluginTabSig:        core.NewSignal(cx, 0),
+		settingsTab:         core.NewSignal(cx, 0),
 		inspectorTabSig:     core.NewSignal(cx, 0),
 		favRev:              core.NewSignal(cx, 0),
-		panelSig:    core.NewSignal(cx, ""),
-		filterSig:   core.NewSignal(cx, ""),
-		searchSig:   core.NewSignal(cx, ""),
-		compact:     core.NewSignal(cx, !cx.Env().Desktop()),
-		focus:       core.NewSignal(cx, false),
-		hideLibrary: core.NewSignal(cx, prefs.HideLibrary),
-		hideQueue:   core.NewSignal(cx, prefs.HideQueue),
-		hudSig:      core.NewSignal(cx, hudBadge{}),
-		hudVisible:  core.NewSignal(cx, true),
-		autoHide:    core.NewSignal(cx, prefs.autoHideEnabled()),
-		boostSig:    core.NewSignal(cx, 0.0),
-		sleepText:   core.NewSignal(cx, ""),
-		gridMode:    core.NewSignal(cx, prefs.GridMode),
-		gridLimit:   core.NewSignal(cx, gridInitialLimit),
-		gridRev:     core.NewSignal(cx, 0),
-		mobileTab:   core.NewSignal(cx, 0),
-		mobileNav:   base.NewNav(cx, "tabs"),
-		toaster:     ui.NewToaster(cx),
-		thumbs:              newThumbPool(cx, 3, 256),
+		panelSig:            core.NewSignal(cx, ""),
+		filterSig:           core.NewSignal(cx, ""),
+		searchSig:           core.NewSignal(cx, ""),
+		compact:             core.NewSignal(cx, !cx.Env().Desktop()),
+		focus:               core.NewSignal(cx, false),
+		hideLibrary:         core.NewSignal(cx, prefs.HideLibrary),
+		hideQueue:           core.NewSignal(cx, prefs.HideQueue),
+		hudSig:              core.NewSignal(cx, hudBadge{}),
+		hudVisible:          core.NewSignal(cx, true),
+		autoHide:            core.NewSignal(cx, prefs.autoHideEnabled()),
+		boostSig:            core.NewSignal(cx, 0.0),
+		sleepText:           core.NewSignal(cx, ""),
+		gridMode:            core.NewSignal(cx, false),
+		gridLimit:           core.NewSignal(cx, gridInitialLimit),
+		gridRev:             core.NewSignal(cx, 0),
+		mobileTab:           core.NewSignal(cx, 0),
+		mobileNav:           base.NewNav(cx, "tabs"),
+		sidebarExpanded:     core.NewSignal(cx, prefs.SidebarExpanded),
+		toaster:             ui.NewToaster(cx),
+		thumbs:              newThumbPool(cx, 3, 256, cache),
 		plugins:             plugin.NewManager(filepath.Join(filepath.Dir(config), "plugins")),
+		pluginsReady:        make(chan struct{}),
+		cache:               cache,
 		seed:                maphash.MakeSeed(),
 		dir:                 ".",
 		exifCache:           make(map[string]time.Time),
@@ -270,8 +290,22 @@ func newApp(cx *core.Scope, config string) *app {
 		pluginCreatorInputs: make(map[string]string),
 		pluginParamDrafts:   make(map[string]map[string]string),
 		expandingGroups:     make(map[string]bool),
+		homeCards:           homeCardsFromPreferences(prefs),
+		bookArt:             make(map[string]bookCover),
+		feeds:               make(map[string]feedSession),
 	}
-	_ = client.plugins.EnsureBuiltins()
+	client.mediaCtx, client.cancelMedia = context.WithCancel(context.Background())
+	client.cache.async(func() {
+		err := client.plugins.EnsureBuiltins()
+		close(client.pluginsReady)
+		cx.Post(func() {
+			client.bumpPlugins()
+			if err != nil {
+				client.toast(ui.ToastError, "内置插件初始化失败", err.Error())
+			}
+		})
+	})
+	client.loadCachedHistory()
 
 	client.thumbs.onAspect = func(path string, w, h int) {
 		r := clampAspect(float64(h) / float64(w))
@@ -324,7 +358,7 @@ func newApp(cx *core.Scope, config string) *app {
 					return
 				}
 				if !client.engine.loop.GetUntracked() {
-					client.move(1, 0)
+					client.advancePlayback()
 				}
 			})
 		}
@@ -364,6 +398,7 @@ func newApp(cx *core.Scope, config string) *app {
 	}
 
 	cx.Cleanup(func() {
+		client.cancelMedia()
 		client.mcp.stop()
 		client.saveResume()
 		if client.scanCancel != nil {
@@ -389,6 +424,7 @@ func newApp(cx *core.Scope, config string) *app {
 			client.awakeRelease = nil
 		}
 		client.prefs.save(config)
+		client.cache.close()
 		for _, store := range client.sources {
 			store.Close()
 		}
@@ -402,6 +438,163 @@ func newApp(cx *core.Scope, config string) *app {
 func (client *app) bumpList()   { client.listRev.Update(func(v int) int { return v + 1 }) }
 func (client *app) bumpSource() { client.sourceRev.Update(func(v int) int { return v + 1 }) }
 func (client *app) bumpFav()    { client.favRev.Update(func(v int) int { return v + 1 }) }
+
+func homeCardsFromPreferences(prefs preferences) []homeSourceSnapshot {
+	cards := make([]homeSourceSnapshot, 0, len(prefs.Local))
+	for _, target := range prefs.Local {
+		key := localSourceKey(target)
+		last, _ := prefs.latestProgress(key)
+		cards = append(cards, homeSourceSnapshot{
+			SourceKey: key,
+			Target:    target,
+			Title:     filepath.Base(target),
+			Kind:      "local",
+			Last:      last,
+			Updated:   last.Updated,
+		})
+	}
+	return cards
+}
+
+func (client *app) loadCachedHistory() {
+	if client.cache == nil {
+		return
+	}
+	client.cache.async(func() {
+		cards, sourceErr := client.cache.loadHomeSources()
+		covers := client.cache.readBookCovers()
+		client.cx.Post(func() {
+			for key, art := range covers {
+				if _, exists := client.bookArt[key]; !exists {
+					client.bookArt[key] = art
+				}
+			}
+			if sourceErr == nil && len(cards) > 0 {
+				client.homeCards = mergeHomeCards(client.homeCards, cards)
+			}
+			client.bumpHome()
+		})
+		progress, progressErr := client.cache.loadProgress()
+		client.cx.Post(func() {
+			if progressErr == nil {
+				for _, item := range progress {
+					if old, ok := client.prefs.Progress[item.Key]; ok && !item.Updated.After(old.Updated) {
+						continue
+					}
+					client.prefs.Progress[item.Key] = item
+					if item.Kind == string(source.Video) && item.Position >= 3 && item.Duration >= 15 && item.Position < item.Duration-3 {
+						client.prefs.Resume[item.Key] = item.Position
+					}
+				}
+				for _, store := range client.sources {
+					if catalog, ok := store.(*source.Collection); ok && strings.HasPrefix(store.Key(), "drama:") {
+						client.prefs.migrateCatalog(catalog)
+					}
+				}
+			}
+			client.bumpHome()
+		})
+	})
+}
+
+func mergeHomeCards(current, cached []homeSourceSnapshot) []homeSourceSnapshot {
+	byKey := make(map[string]homeSourceSnapshot, len(current)+len(cached))
+	for _, card := range append(append([]homeSourceSnapshot(nil), current...), cached...) {
+		if old, ok := byKey[card.SourceKey]; !ok || card.Updated.After(old.Updated) {
+			byKey[card.SourceKey] = card
+		}
+	}
+	result := make([]homeSourceSnapshot, 0, len(byKey))
+	for _, card := range byKey {
+		result = append(result, card)
+	}
+	slices.SortStableFunc(result, func(a, b homeSourceSnapshot) int {
+		return b.Updated.Compare(a.Updated)
+	})
+	return result
+}
+
+func (client *app) recordProgress(item source.Item) {
+	if client.store == nil || item.ID == "" {
+		return
+	}
+	key := client.key(item)
+	progress := MediaProgress{
+		Key:       key,
+		SourceKey: client.store.Key(),
+		ItemID:    item.ID,
+		Name:      item.Name,
+		URI:       item.URI,
+		Kind:      string(item.Kind),
+		Updated:   time.Now(),
+	}
+	if item.Kind == source.Video {
+		if current := client.engine.shownUntracked(); current != nil && current.key == client.engine.target && current.kind == source.Video {
+			progress.Position = current.video.position().Seconds()
+			progress.Duration = current.video.duration().Seconds()
+		}
+	}
+	client.prefs.Progress[key] = progress
+	if len(client.prefs.Progress) > 2000 {
+		for oldKey, old := range client.prefs.Progress {
+			if old.Updated.Before(progress.Updated) {
+				delete(client.prefs.Progress, oldKey)
+				if len(client.prefs.Progress) <= 2000 {
+					break
+				}
+			}
+		}
+	}
+	client.persist()
+	client.saveHomeSnapshot(progress)
+	if client.cache != nil {
+		client.cache.async(func() { _ = client.cache.saveProgress(progress) })
+	}
+}
+
+func (client *app) saveHomeSnapshot(progress MediaProgress) {
+	if client.store == nil {
+		return
+	}
+	target := client.store.Key()
+	kind := "plugin"
+	if strings.HasPrefix(target, "local:") {
+		target = strings.TrimPrefix(target, "local:")
+		kind = "local"
+	} else if strings.HasPrefix(target, "series:") {
+		kind = "series"
+	}
+	snapshot := homeSourceSnapshot{
+		SourceKey: client.store.Key(),
+		Target:    target,
+		Title:     client.store.Title(),
+		Kind:      kind,
+		Last:      progress,
+		Updated:   progress.Updated,
+	}
+	client.homeCards = mergeHomeCards(client.homeCards, []homeSourceSnapshot{snapshot})
+	client.bumpHome()
+	if client.cache != nil {
+		client.cache.async(func() { _ = client.cache.saveHomeSource(snapshot) })
+	}
+}
+
+func (client *app) rememberLocalSource(target string) {
+	key := localSourceKey(target)
+	last, _ := client.prefs.latestProgress(key)
+	snapshot := homeSourceSnapshot{
+		SourceKey: key,
+		Target:    target,
+		Title:     filepath.Base(target),
+		Kind:      "local",
+		Last:      last,
+		Updated:   last.Updated,
+	}
+	client.homeCards = mergeHomeCards(client.homeCards, []homeSourceSnapshot{snapshot})
+	if client.cache != nil {
+		client.cache.async(func() { _ = client.cache.saveHomeSource(snapshot) })
+	}
+}
 
 func (client *app) toast(kind ui.ToastType, titleText, desc string) {
 	client.toaster.Show(ui.ToastContent{
@@ -428,6 +621,17 @@ func (client *app) flashHUD(icon *core.SVG, label string, tone hudTone) {
 }
 
 func (client *app) show(panel string) {
+	switch panel {
+	case "plugins":
+		client.pluginTabSig.Set(0)
+		client.settingsTab.Set(settingsPlugins)
+		panel = "sort"
+	case "librarySettings":
+		client.settingsTab.Set(settingsLibrary)
+		panel = "sort"
+	case "sort":
+		client.settingsTab.Set(settingsPlayback)
+	}
 	if client.panelSig.GetUntracked() == "smb" && panel != "smb" {
 		client.form[3] = ""
 	}
@@ -441,7 +645,7 @@ func (client *app) show(panel string) {
 			client.mobileNav.PopToRoot()
 			client.mobileTab.Set(3)
 			return
-		case "folders", "smb", "drama", "plugins", "sort", "help":
+		case "folders", "smb", "drama", "sort", "help":
 			client.mobileNav.Push(panel)
 			return
 		}
@@ -475,6 +679,14 @@ func (client *app) key(item source.Item) string {
 	return client.store.Key() + "\x00" + item.ID
 }
 func (client *app) playbackKey(item source.Item) string {
+	if filepath.IsAbs(item.URI) && item.Kind == source.Image {
+		return fmt.Sprintf("file:%s:%d:%d", item.URI, item.Size, item.Modified.UnixNano())
+	}
+	if item.Kind == source.Image && item.URI != "" && client.store != nil {
+		if _, ok := client.store.(source.GroupExpander); ok {
+			return remoteThumbKey(client.store.Key(), item.URI)
+		}
+	}
 	return fmt.Sprintf("%d:%s", client.generation, client.key(item))
 }
 func (client *app) selected() source.Item { return client.pos.item(client.groups) }
@@ -512,19 +724,29 @@ func (client *app) openPath(name string) {
 		client.toast(ui.ToastError, "无法打开路径", err.Error())
 		return
 	}
-	absolute := strings.TrimPrefix(store.ID, "local:")
-	if client.cx.Env().Desktop() {
-		client.prefs.Local = recent(client.prefs.Local, absolute, 8)
-		client.persist()
-		client.bumpSource()
+	client.scanSource(store, ".", scanOptions{register: true, target: target})
+}
+
+func (client *app) openLocalBook(root string, last MediaProgress) {
+	if last.SourceKey != localSourceKey(root) || !fs.ValidPath(last.ItemID) || last.ItemID == "." {
+		client.openPath(root)
+		return
 	}
-	if target != "" {
-		key := store.Key() + "\x00."
-		pref := client.prefs.Folders[key]
-		pref.Last = target
-		client.prefs.Folders[key] = pref
+	store, err := source.Local(root)
+	if err != nil {
+		client.toast(ui.ToastError, "无法打开路径", err.Error())
+		return
 	}
-	client.add(store)
+	dir := path.Dir(last.ItemID)
+	for parent := dir; parent != "."; {
+		parent = path.Dir(parent)
+		pref := client.prefs.Folders[store.Key()+"\x00"+parent]
+		if pref.Recursive && pref.Last == last.ItemID {
+			dir = parent
+			break
+		}
+	}
+	client.scanSource(store, dir, scanOptions{register: true, target: last.ItemID, resume: true})
 }
 
 func recent(items []string, value string, limit int) []string {
@@ -533,16 +755,44 @@ func recent(items []string, value string, limit int) []string {
 }
 
 func (client *app) add(store source.Source) {
+	client.scanSource(store, ".", scanOptions{register: true})
+}
+
+func (client *app) rememberStore(store source.Source) {
 	for index, old := range client.sources {
 		if old.Key() == store.Key() {
 			client.sources = slices.Delete(client.sources, index, index+1)
-			go old.Close()
+			if old != store {
+				client.forgetFeed(old)
+				go old.Close()
+			}
 			break
 		}
 	}
 	client.sources = append([]source.Source{store}, client.sources...)
 	client.bumpSource()
-	client.scan(store, ".")
+}
+
+func (client *app) removeSource(key string) {
+	if client.store != nil && client.store.Key() == key {
+		client.goHome()
+	} else if client.preview.store != nil && client.preview.store.Key() == key {
+		client.collapseBook()
+	}
+	client.sources = slices.DeleteFunc(client.sources, func(store source.Source) bool {
+		if store.Key() != key {
+			return false
+		}
+		client.forgetFeed(store)
+		go store.Close()
+		return true
+	})
+	client.prefs.Local = slices.DeleteFunc(client.prefs.Local, func(target string) bool {
+		return localSourceKey(target) == key
+	})
+	client.persist()
+	client.bumpSource()
+	client.bumpHome()
 }
 
 func (client *app) begin() (context.Context, uint64) {
@@ -556,44 +806,121 @@ func (client *app) begin() (context.Context, uint64) {
 }
 
 func (client *app) scan(store source.Source, dir string) {
+	client.scanSource(store, dir, scanOptions{})
+}
+
+type scanOptions struct {
+	register  bool
+	connected bool
+	feed      string
+	target    string
+	resume    bool
+}
+
+func (client *app) scanSource(store source.Source, dir string, options scanOptions) {
 	if store == nil {
 		return
 	}
 	ctx, id := client.begin()
+	owned := options.register && !slices.Contains(client.sources, store) && store != client.store
 	client.show("")
 	client.engine.loading.Set(true)
 	recursive := client.prefs.Folders[store.Key()+"\x00"+dir].Recursive
+	rootRecursive := client.prefs.Folders[store.Key()+"\x00."].Recursive
 	go func() {
 		folders, media, err := source.Scan(ctx, store, dir, recursive)
+		missing := options.resume && !slices.ContainsFunc(media, func(item source.Item) bool {
+			return item.ID == options.target
+		})
+		if missing && dir != "." && ctx.Err() == nil {
+			dir = "."
+			folders, media, err = source.Scan(ctx, store, dir, rootRecursive)
+		}
 		client.cx.Post(func() {
-			if id != client.scanID {
+			if id != client.scanID || err != nil {
+				if owned {
+					go store.Close()
+				}
+				if id == client.scanID {
+					client.engine.loading.Set(false)
+					client.toast(ui.ToastError, "读取目录失败", err.Error())
+				}
 				return
 			}
 			client.engine.loading.Set(false)
-			if err != nil {
-				client.toast(ui.ToastError, "读取目录失败", err.Error())
-				return
+			client.saveResume()
+			if options.register {
+				client.rememberStore(store)
+				if options.feed != "" {
+					client.feeds[options.feed] = feedSession{store, time.Now()}
+				}
+				if client.cx.Env().Desktop() && strings.HasPrefix(store.Key(), "local:") {
+					absolute := strings.TrimPrefix(store.Key(), "local:")
+					client.prefs.Local = recent(client.prefs.Local, absolute, 8)
+					client.rememberLocalSource(absolute)
+					client.persist()
+				}
 			}
+			if options.connected {
+				client.toast(ui.ToastSuccess, "已连接", store.Title())
+			}
+			if options.target != "" && !missing {
+				client.gridMode.Set(false)
+			} else if client.store == nil && client.shelf == nil && client.expandedBook == "" && !mobile.IsAvailable(client.cx) {
+				client.gridMode.Set(client.prefs.GridMode)
+			}
+			client.playing = source.Item{}
+			client.shelf = nil
+			client.expandedBook = ""
+			client.preview = bookPreview{}
 			client.generation++
+			client.cancelMedia()
+			client.mediaCtx, client.cancelMedia = context.WithCancel(context.Background())
 			client.expandingGroups = make(map[string]bool)
-			client.thumbs.Reset()
-			client.engine.imgCache.Clear()
+			client.thumbs.resetPending()
 			client.store = store
 			client.dir = dir
+			if catalog, ok := store.(*source.Collection); ok && strings.HasPrefix(store.Key(), "drama:") {
+				client.prefs.migrateCatalog(catalog)
+				client.persist()
+			}
+			if missing {
+				client.toast(ui.ToastWarning, "上次观看的文件已失效", "已打开媒体源根目录")
+			} else if options.target != "" {
+				pref := client.pref()
+				pref.Last = options.target
+				client.prefs.Folders[client.directoryKey()] = pref
+			}
 			client.filterSig.Set("")
 			client.searchSig.Set("")
 			client.folders = folders
 			client.items = media
+			if strings.HasPrefix(store.Key(), "local:") && dir == "." && len(media) > 0 {
+				client.updateBookCover(store.Key(), localCover(media[0]))
+			}
 			client.bumpSource()
-			client.rebuild()
+			client.groups, client.pos = arrange(client.items, client.pref(), client.seed)
+			client.refreshQueue()
+			if client.gridMode.GetUntracked() {
+				client.engine.clear()
+				client.rowSig.Set(client.pos.Row)
+				client.colSig.Set(client.pos.Column)
+			} else {
+				client.play()
+			}
 			if client.pref().Order == 3 {
 				client.ensureEXIFTaken()
 			}
-			if len(media) == 0 && len(folders) > 0 {
-				client.show("folders")
-			} else if mobile.IsAvailable(client.cx) && len(media) > 0 && dir == "." && client.mobileTab.GetUntracked() != 1 {
+			browseFolders := len(media) == 0 && len(folders) > 0
+			if mobile.IsAvailable(client.cx) {
 				client.mobileNav.PopToRoot()
-				client.mobileTab.Set(0)
+				if browseFolders {
+					client.mobileTab.Set(2)
+				} else {
+					client.mobileTab.Set(0)
+				}
+			} else if browseFolders {
+				client.show("folders")
 			}
 		})
 	}()
@@ -675,71 +1002,115 @@ func (client *app) ensureEXIFTaken() {
 }
 
 func (client *app) rebuild() {
-	filter := client.filterSig.GetUntracked()
-	query := strings.ToLower(strings.TrimSpace(client.searchSig.GetUntracked()))
-
-	var items []source.Item
-	if filter == "" && query == "" {
-		items = client.items
-	} else {
-		var histSet map[string]bool
-		if filter == "历史" {
-			histSet = make(map[string]bool, len(client.prefs.History))
-			for _, k := range client.prefs.History {
-				histSet[k] = true
-			}
-		}
-		items = make([]source.Item, 0, len(client.items))
-		for _, item := range client.items {
-			if query != "" && !strings.Contains(strings.ToLower(item.Name), query) {
-				continue
-			}
-			if filter != "" {
-				key := client.key(item)
-				if filter == "收藏" && !client.prefs.Favorites[key] {
-					continue
-				}
-				if filter == "历史" && !histSet[key] {
-					continue
-				}
-			}
-			items = append(items, item)
-		}
+	pref := client.pref()
+	if item := client.selected(); item.ID != "" {
+		pref.Last = item.ID
 	}
+	client.groups, client.pos = arrange(client.items, pref, client.seed)
+	client.rowSig.Set(client.pos.Row)
+	client.colSig.Set(client.pos.Column)
+	client.refreshQueue()
+}
 
-	if filter == "历史" {
-		byKey := make(map[string]source.Item, len(items))
-		for _, item := range items {
-			byKey[client.key(item)] = item
-		}
-		client.groups = make([]group, 0, len(items))
-		for _, key := range client.prefs.History {
-			if item, ok := byKey[key]; ok {
-				client.groups = append(client.groups, group{item})
-			}
-		}
-		client.pos = cursor{}
-	} else {
-		client.groups, client.pos = arrange(items, client.pref(), client.seed)
-	}
-
-	client.gridLimit.Set(gridInitialLimit)
-	client.bumpList()
-	if client.gridMode.GetUntracked() {
-		client.rowSig.Set(client.pos.Row)
-		client.colSig.Set(client.pos.Column)
+func (client *app) setFilter(filter string) {
+	if client.store == nil {
+		client.show("sources")
 		return
 	}
-	client.play()
+	client.filterSig.Set(filter)
+	client.refreshQueue()
+	if mobile.IsAvailable(client.cx) {
+		client.inspectorTabSig.Set(0)
+		client.show("queue")
+	} else if !client.gridMode.GetUntracked() {
+		client.inspectorTabSig.Set(0)
+		client.hideQueue.Set(false)
+	}
+}
+
+func (client *app) refreshQueue() {
+	filter := client.filterSig.GetUntracked()
+	query := strings.ToLower(strings.TrimSpace(client.searchSig.GetUntracked()))
+	client.filtered = nil
+	if filter != "" || query != "" {
+		client.filtered = make([]cursor, 0)
+		history := make(map[string]cursor)
+		for row, batch := range client.groups {
+			for column, item := range batch {
+				if query != "" && !strings.Contains(strings.ToLower(item.Name), query) {
+					continue
+				}
+				position := cursor{Row: row, Column: column}
+				if filter == "历史" {
+					history[client.key(item)] = position
+					continue
+				}
+				if filter != "收藏" || client.prefs.Favorites[client.key(item)] {
+					client.filtered = append(client.filtered, position)
+				}
+			}
+		}
+		if filter == "历史" {
+			for _, key := range client.prefs.History {
+				if position, ok := history[key]; ok {
+					client.filtered = append(client.filtered, position)
+				}
+			}
+		}
+	}
+	client.gridLimit.Set(gridInitialLimit)
+	client.bumpList()
+}
+
+func (client *app) queueCount() int {
+	if client.filtered != nil {
+		return len(client.filtered)
+	}
+	return len(client.groups)
+}
+
+func (client *app) queuePosition(index int) cursor {
+	if index < 0 || index >= client.queueCount() {
+		return cursor{Row: -1}
+	}
+	if client.filtered != nil {
+		return client.filtered[index]
+	}
+	return cursor{Row: index}
+}
+
+func (client *app) queueGroup(index int) group {
+	position := client.queuePosition(index)
+	if position.Row < 0 {
+		return nil
+	}
+	batch := client.groups[position.Row]
+	if client.filtered != nil {
+		return batch[position.Column : position.Column+1]
+	}
+	return batch
+}
+
+func (client *app) queueIndex() int {
+	if client.filtered != nil {
+		return slices.Index(client.filtered, client.pos)
+	}
+	return client.pos.Row
+}
+
+func (client *app) queueActive(index int) bool {
+	_ = client.listRev.Get()
+	position := client.queuePosition(index)
+	return position.Row == client.rowSig.Get() && (client.filtered == nil || position.Column == client.colSig.Get())
 }
 
 func (client *app) saveResume() {
-	item := client.selected()
+	item := client.playing
 	if item.ID == "" || item.Kind != source.Video {
 		return
 	}
 	cur := client.engine.shownUntracked()
-	if cur == nil || cur.kind != source.Video || cur.key != client.engine.target {
+	if cur == nil || cur.kind != source.Video || cur.key != client.engine.target || cur.key != client.playbackKey(item) {
 		return
 	}
 	dur := cur.video.duration()
@@ -748,6 +1119,22 @@ func (client *app) saveResume() {
 	if dur < 15*time.Second || pos < 3*time.Second || dur-pos < 3*time.Second {
 		delete(client.prefs.Resume, key)
 		return
+	}
+	progress := MediaProgress{
+		Key:       key,
+		SourceKey: client.store.Key(),
+		ItemID:    item.ID,
+		Name:      item.Name,
+		URI:       item.URI,
+		Kind:      string(item.Kind),
+		Position:  pos.Seconds(),
+		Duration:  dur.Seconds(),
+		Updated:   time.Now(),
+	}
+	client.prefs.Progress[key] = progress
+	client.saveHomeSnapshot(progress)
+	if client.cache != nil {
+		client.cache.async(func() { _ = client.cache.saveProgress(progress) })
 	}
 	if len(client.prefs.Resume) >= 200 {
 		// Evict an arbitrary old key to stay bounded.
@@ -798,16 +1185,9 @@ func (client *app) setGridMode(on bool) {
 	}
 }
 
-func (client *app) openFromGrid(row int) {
-	if row < 0 || row >= len(client.groups) {
-		return
-	}
-	client.gridMode.Set(false)
-	if mobile.IsAvailable(client.cx) {
-		client.mobileNav.PopToRoot()
-		client.mobileTab.Set(0)
-	}
-	client.jumpTo(row, 0)
+func (client *app) openQueueItem(index int) {
+	position := client.queuePosition(index)
+	client.jumpTo(position.Row, position.Column)
 }
 
 func (client *app) scheduleHideHUD() {
@@ -1016,7 +1396,9 @@ func (client *app) play() {
 	client.engine.switchTo(client.playbackKey(item), item)
 	client.wakeHUD()
 	// Smoothly scroll the virtualized queue list so the active item stays comfortably in view.
-	client.queueRef.ScrollToIndexAt(client.pos.Row, 0.35, 0, true)
+	if index := client.queueIndex(); index >= 0 {
+		client.queueRef.ScrollToIndexAt(index, 0.35, 0, true)
+	}
 }
 
 // ensureGroupExpanded lazily expands a MoeJS article/post group via source.GroupExpander
@@ -1039,8 +1421,9 @@ func (client *app) ensureGroupExpanded(row int) {
 		return
 	}
 	client.expandingGroups[gid] = true
+	mediaCtx := client.mediaCtx
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(mediaCtx, 20*time.Second)
 		defer cancel()
 		items, err := expander.ExpandGroup(ctx, gid)
 		client.cx.Post(func() {
@@ -1087,14 +1470,14 @@ func (client *app) ensureGroupExpanded(row int) {
 				updated = append(updated, it)
 			}
 			client.items = updated
-			client.bumpList()
+			client.refreshQueue()
 			if client.pos.Row == targetRow {
 				if client.pos.Column >= len(items) {
 					client.pos.Column = 0
 				}
 				client.colSig.Set(client.pos.Column)
 				cur := client.selected()
-				if cur.ID != "" {
+				if cur.ID != "" && !client.gridMode.GetUntracked() {
 					client.engine.switchTo(client.playbackKey(cur), cur)
 				}
 			}
@@ -1107,12 +1490,18 @@ func (client *app) presented() {
 	if item.ID == "" {
 		return
 	}
+	client.playing = item
+	if client.store != nil && strings.HasPrefix(client.store.Key(), "local:") {
+		client.updateBookCover(client.store.Key(), localCover(item))
+	}
 	key := client.key(item)
 	pref := client.pref()
 	pref.Last = item.ID
 	client.prefs.Folders[client.directoryKey()] = pref
 	client.prefs.History = recent(client.prefs.History, key, 120)
-	client.persist()
+	if client.filterSig.GetUntracked() == "历史" {
+		client.refreshQueue()
+	}
 
 	// Restore saved resume position for longer videos (>15s).
 	if item.Kind == source.Video {
@@ -1128,28 +1517,43 @@ func (client *app) presented() {
 		}
 	}
 
+	client.recordProgress(item)
 	serial := client.engine.serial
 	client.cx.AfterFunc(80*time.Millisecond, func() {
 		if serial != client.engine.serial {
 			return
 		}
-		// Preload next photo in group or next playlist row into warm triple-buffer slot.
-		next := client.pos.step(client.groups, 0, 1)
-		if next == client.pos {
-			next = client.pos.step(client.groups, 1, 0)
+		// Keep both sides of the browsing context warm in the LRU-backed ring slots.
+		previous := client.pos.neighbor(client.groups, -1)
+		next := client.pos.neighbor(client.groups, 1)
+		previousItem := previous.item(client.groups)
+		nextItem := next.item(client.groups)
+		if previousItem.Lazy && previousItem.Group != "" {
+			client.ensureGroupExpanded(previous.Row)
 		}
-		if next != client.pos {
-			nextItem := next.item(client.groups)
-			if nextItem.Lazy && nextItem.Group != "" {
-				client.ensureGroupExpanded(next.Row)
-			}
-			client.engine.preload(client.playbackKey(nextItem), nextItem)
+		if nextItem.Lazy && nextItem.Group != "" {
+			client.ensureGroupExpanded(next.Row)
 		}
+		var previousKey, nextKey string
+		if previousItem.ID != "" {
+			previousKey = client.playbackKey(previousItem)
+		}
+		if nextItem.ID != "" {
+			nextKey = client.playbackKey(nextItem)
+		}
+		client.engine.preloadContext(previousKey, previousItem, nextKey, nextItem)
 	})
 }
 
+func (client *app) advancePlayback() {
+	client.moveTo(client.pos.neighbor(client.groups, 1))
+}
+
 func (client *app) move(row, column int) {
-	next := client.pos.step(client.groups, row, column)
+	client.moveTo(client.pos.step(client.groups, row, column))
+}
+
+func (client *app) moveTo(next cursor) {
 	if next == client.pos {
 		return
 	}
@@ -1159,15 +1563,16 @@ func (client *app) move(row, column int) {
 }
 
 func (client *app) gridMove(delta int) {
-	if len(client.groups) == 0 {
+	if client.queueCount() == 0 {
 		return
 	}
-	next := max(0, min(len(client.groups)-1, client.pos.Row+delta))
-	if next == client.pos.Row {
+	next := client.queuePosition(max(0, min(client.queueCount()-1, client.queueIndex()+delta)))
+	if next == client.pos {
 		return
 	}
-	client.pos = cursor{Row: next}
-	client.rowSig.Set(next)
+	client.pos = next
+	client.rowSig.Set(next.Row)
+	client.colSig.Set(next.Column)
 	client.cx.PlayHaptic(core.HapticSelection)
 }
 
@@ -1176,6 +1581,7 @@ func (client *app) jumpTo(row, column int) {
 		return
 	}
 	col := max(0, min(len(client.groups[row])-1, column))
+	client.gridMode.Set(false)
 	client.pos = cursor{Row: row, Column: col}
 	client.show("")
 	if mobile.IsAvailable(client.cx) {
@@ -1206,7 +1612,7 @@ func (client *app) toggleFavoriteFor(item source.Item) {
 		client.flashHUD(lucide.Heart(), "取消收藏", hudMuted)
 	}
 	if client.filterSig.GetUntracked() == "收藏" {
-		client.rebuild()
+		client.refreshQueue()
 	}
 }
 
@@ -1221,8 +1627,15 @@ func (client *app) toggleLibrary() {
 	client.persist()
 }
 
+func (client *app) toggleSidebarExpanded() {
+	next := !client.sidebarExpanded.GetUntracked()
+	client.sidebarExpanded.Set(next)
+	client.prefs.SidebarExpanded = next
+	client.persist()
+}
+
 func (client *app) toggleQueue() {
-	if client.narrow() {
+	if client.narrow() || client.gridMode.GetUntracked() {
 		if mobile.IsAvailable(client.cx) {
 			client.mobileNav.PopToRoot()
 			client.mobileTab.Set(3)
@@ -1290,6 +1703,12 @@ func (client *app) command(key string) {
 			client.show("")
 		} else if client.focus.GetUntracked() {
 			client.focus.Set(false)
+		} else if episodes, ok := client.store.(*episodeSource); ok {
+			client.showShelf(episodes.shelf)
+		} else if client.shelf != nil {
+			client.goHome()
+		} else if client.expandedBook != "" {
+			client.collapseBook()
 		}
 		return
 	}
@@ -1306,13 +1725,13 @@ func (client *app) command(key string) {
 			client.gridMove(1)
 			return
 		case "space", "enter":
-			client.openFromGrid(client.pos.Row)
+			client.openQueueItem(max(0, client.queueIndex()))
 			return
 		case "home":
-			client.gridMove(-len(client.groups))
+			client.gridMove(-client.queueCount())
 			return
 		case "end":
-			client.gridMove(len(client.groups))
+			client.gridMove(client.queueCount())
 			return
 		}
 	}
@@ -1578,6 +1997,7 @@ func (client *app) importCatalog(name string) {
 }
 
 func (client *app) bumpPlugins() {
+	clear(client.feeds)
 	client.pluginRev.Update(func(v int) int { return v + 1 })
 }
 
@@ -1667,14 +2087,23 @@ func (client *app) openPlugin(id, input string) {
 }
 
 func (client *app) openPluginWithParams(id string, params map[string]string) {
+	client.openFeed(id, params, false)
+}
+
+func (client *app) openFeed(id string, params map[string]string, refresh bool) {
 	copied := make(map[string]string, len(params))
 	for k, v := range params {
 		copied[k] = strings.TrimSpace(v)
 	}
 	client.prefs.PluginParams[id] = copied
 	client.persist()
-	client.connect(func(ctx context.Context) (source.Source, error) {
-		return client.plugins.OpenWithParams(ctx, id, copied, plugin.OpenOptions{})
+	key := feedKey(id, copied)
+	if store := client.warmFeed(key); !refresh && store != nil {
+		client.add(store)
+		return
+	}
+	client.connectSource(key, func(ctx context.Context) (source.Source, error) {
+		return client.loadFeed(ctx, id, copied)
 	})
 }
 
@@ -1735,19 +2164,31 @@ func (client *app) openHomePin(pin HomePin) {
 }
 
 func (client *app) goHome() {
+	client.saveResume()
+	client.cancelMedia()
+	client.scanID++
+	client.generation++
+	client.exifGen++
 	if client.scanCancel != nil {
 		client.scanCancel()
 	}
-	client.saveResume()
+	client.playing = source.Item{}
+	client.shelf = nil
+	client.expandedBook = ""
+	client.preview = bookPreview{}
+	client.filterSig.Set("")
+	client.searchSig.Set("")
 	client.endHoldBoost()
 	client.focus.Set(false)
 	client.gridMode.Set(false)
 	client.engine.clear()
+	client.wakeHUD()
 	client.store = nil
 	client.dir = "."
 	client.folders = nil
 	client.items = nil
 	client.groups = nil
+	client.filtered = nil
 	client.pos = cursor{}
 	client.bumpList()
 	client.bumpSource()
@@ -1765,6 +2206,10 @@ func (client *app) removePlugin(id string) {
 }
 
 func (client *app) connect(open func(context.Context) (source.Source, error)) {
+	client.connectSource("", open)
+}
+
+func (client *app) connectSource(feed string, open func(context.Context) (source.Source, error)) {
 	ctx, id := client.begin()
 	client.show("")
 	client.engine.loading.Set(true)
@@ -1787,10 +2232,19 @@ func (client *app) connect(open func(context.Context) (source.Source, error)) {
 				client.toast(ui.ToastError, "连接失败", err.Error())
 				return
 			}
-			client.toast(ui.ToastSuccess, "已连接", store.Title())
-			client.add(store)
+			client.scanSource(store, ".", scanOptions{register: true, connected: true, feed: feed})
 		})
 	}()
+}
+
+func (client *app) navigationTitle() string {
+	if client.shelf != nil {
+		return "返回首页"
+	}
+	if _, ok := client.store.(*episodeSource); ok {
+		return "返回剧库 · " + client.store.Title()
+	}
+	return client.folderName()
 }
 
 func (client *app) folderName() string {
@@ -1799,6 +2253,13 @@ func (client *app) folderName() string {
 	}
 	if client.dir == "." {
 		return client.store.Title()
+	}
+	if catalog, ok := client.store.(*source.Collection); ok {
+		for _, folder := range catalog.Entries["."] {
+			if folder.Kind == source.Folder && folder.ID == client.dir {
+				return folder.Name
+			}
+		}
 	}
 	return path.Base(client.dir)
 }
@@ -1810,5 +2271,5 @@ func (client *app) libraryVisible() bool {
 func (client *app) queueVisible() bool {
 	_ = client.listRev.Get()
 	_ = client.inspectorTabSig.Get()
-	return !client.narrow() && !client.gridMode.Get() && !client.hideQueue.Get()
+	return client.shelf == nil && (client.store != nil || client.inspectorTabSig.Get() == 2) && !client.narrow() && !client.gridMode.Get() && !client.hideQueue.Get()
 }

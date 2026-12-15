@@ -1,6 +1,8 @@
 name: AcayFlower
 id: com.mcxen.acayflower
 version: 0.3.0
+licenses:
+  allow: [modernc.org/memory, modernc.org/sqlite]
 dev:
   target: native
 build:

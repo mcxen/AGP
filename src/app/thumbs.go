@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"container/list"
 	"context"
+	"fmt"
 	"image"
 	"image/draw"
 	"math"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/mcxen/AGP/src/source"
 	"github.com/nsgo-dev/nsgo/core"
 	xdraw "golang.org/x/image/draw"
 )
@@ -64,6 +68,9 @@ func (c *imageLRU) Put(key string, pixels, ambient *image.RGBA) {
 	if ambient != nil {
 		size += int64(len(ambient.Pix))
 	}
+	if size > c.maxBytes {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if elem, ok := c.entries[key]; ok {
@@ -107,6 +114,7 @@ type thumbEntry struct {
 // thumbPool extracts video posters on a LIFO visible-first worker pool with O(1) LRU eviction.
 type thumbPool struct {
 	cx       *core.Scope
+	cache    *historyCache
 	maxCount int
 	onAspect func(path string, w, h int)
 	mu       sync.Mutex
@@ -120,15 +128,19 @@ type thumbPool struct {
 }
 
 type thumbJob struct {
-	key  string
-	path string
-	read func(context.Context) ([]byte, error)
-	gen  uint64
+	render      func() *image.RGBA
+	key         string
+	path        string
+	fingerprint string
+	fallback    string
+	read        func(context.Context) ([]byte, error)
+	gen         uint64
 }
 
-func newThumbPool(cx *core.Scope, workers, maxCount int) *thumbPool {
+func newThumbPool(cx *core.Scope, workers, maxCount int, cache *historyCache) *thumbPool {
 	p := &thumbPool{
 		cx:       cx,
+		cache:    cache,
 		maxCount: maxCount,
 		order:    list.New(),
 		entries:  make(map[string]*list.Element, maxCount),
@@ -150,20 +162,78 @@ func (p *thumbPool) Close() {
 	p.mu.Unlock()
 }
 
-func (p *thumbPool) Reset() {
+func (p *thumbPool) resetPending() {
 	p.mu.Lock()
 	p.gen++
-	p.order.Init()
-	clear(p.entries)
+	for key, element := range p.entries {
+		if !element.Value.(*thumbEntry).loaded {
+			p.order.Remove(element)
+			delete(p.entries, key)
+		}
+	}
 	clear(p.queued)
 	p.queue = p.queue[:0]
 	p.mu.Unlock()
 }
 
-// Get returns a reactive ImageSource signal for a video path, queueing extraction if needed.
-// Must be called on the UI goroutine.
-func (p *thumbPool) Get(path string) *core.Signal[core.ImageSource] {
-	return p.getWithJob(path, thumbJob{key: path, path: path})
+func (pool *thumbPool) localThumbnail(name string, size, modified int64, fallback string) *core.Signal[core.ImageSource] {
+	fingerprint := fmt.Sprintf("v1:%d:%d", size, modified)
+	key := name + "\x00" + fingerprint
+	return pool.getWithJob(key, thumbJob{key: key, path: name, fingerprint: fingerprint, fallback: fallback})
+}
+
+func (pool *thumbPool) seriesPoster(root *source.Directory, show localSeries) *core.Signal[core.ImageSource] {
+	file := show.Poster
+	first := show.Episodes[0]
+	if file.Path == "" {
+		file = first
+	}
+	if strings.HasPrefix(root.ID, "local:") {
+		base := strings.TrimPrefix(root.ID, "local:")
+		fallback := ""
+		if file.Path != first.Path {
+			fallback = filepath.Join(base, filepath.FromSlash(first.Path))
+		}
+		return pool.localThumbnail(filepath.Join(base, filepath.FromSlash(file.Path)), file.Size, file.Modified, fallback)
+	}
+	return pool.GetRemote(root.ID+"\x00"+file.Path, func(ctx context.Context) ([]byte, error) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if file.Path == first.Path {
+			return nil, nil
+		}
+		input, err := root.FS.Open(file.Path)
+		if err != nil {
+			return nil, err
+		}
+		defer input.Close()
+		return source.ReadLimit(input, 80<<20)
+	})
+}
+
+func (pool *thumbPool) loadLocal(job thumbJob) *image.RGBA {
+	if hit := pool.cache.thumbnail(job.path, job.fingerprint); hit != nil {
+		return hit
+	}
+	var pixels *image.RGBA
+	if source.Type(job.path) == source.Image {
+		pixels = decodeRemoteThumb(func(context.Context) ([]byte, error) {
+			input, err := os.Open(job.path)
+			if err != nil {
+				return nil, err
+			}
+			defer input.Close()
+			return source.ReadLimit(input, 80<<20)
+		})
+		if pixels == nil && job.fallback != "" {
+			return poster(job.fallback)
+		}
+	} else {
+		pixels = poster(job.path)
+	}
+	pool.cache.storeThumbnail(job.path, job.fingerprint, pixels)
+	return pixels
 }
 
 // GetRemote returns a reactive ImageSource signal for a plugin/remote image item using its Read callback.
@@ -194,11 +264,15 @@ func (p *thumbPool) getWithJob(key string, job thumbJob) *core.Signal[core.Image
 	if !p.queued[key] {
 		p.queued[key] = true
 		// Cap pending LIFO queue so fast scrolling drops stale off-screen requests.
-		if len(p.queue) >= 64 {
+		if len(p.queue) >= p.maxCount {
 			dropped := p.queue[0]
 			copy(p.queue, p.queue[1:])
 			p.queue = p.queue[:len(p.queue)-1]
 			delete(p.queued, dropped.key)
+			if stale := p.entries[dropped.key]; stale != nil {
+				p.order.Remove(stale)
+				delete(p.entries, dropped.key)
+			}
 		}
 		job.gen = p.gen
 		p.queue = append(p.queue, job)
@@ -215,6 +289,14 @@ func (p *thumbPool) Seed(path string, pixels *image.RGBA) {
 	}
 	p.mu.Lock()
 	elem, ok := p.entries[path]
+	if !ok && filepath.IsAbs(path) {
+		for key, candidate := range p.entries {
+			if strings.HasPrefix(key, path+"\x00") {
+				elem, ok = candidate, true
+				break
+			}
+		}
+	}
 	if ok {
 		entry := elem.Value.(*thumbEntry)
 		if !entry.loaded {
@@ -250,21 +332,23 @@ func (p *thumbPool) worker() {
 			continue
 		}
 		var pixels *image.RGBA
-		if job.read != nil {
+		if job.render != nil {
+			pixels = job.render()
+		} else if job.read != nil {
 			pixels = decodeRemoteThumb(job.read)
 		} else if filepath.IsAbs(job.path) {
-			pixels = poster(job.path)
+			pixels = p.loadLocal(job)
 		}
 		if pixels == nil {
+			p.mu.Lock()
+			if elem := p.entries[job.key]; job.gen == p.gen && elem != nil && !elem.Value.(*thumbEntry).loaded {
+				delete(p.entries, job.key)
+				p.order.Remove(elem)
+			}
+			p.mu.Unlock()
 			continue
 		}
 		p.cx.Post(func() {
-			if p.onAspect != nil {
-				b := pixels.Bounds()
-				if b.Dx() > 0 && b.Dy() > 0 {
-					p.onAspect(job.key, b.Dx(), b.Dy())
-				}
-			}
 			p.mu.Lock()
 			if p.closed || job.gen != p.gen {
 				p.mu.Unlock()
@@ -279,6 +363,13 @@ func (p *thumbPool) worker() {
 			entry.loaded = true
 			sig := entry.signal
 			p.mu.Unlock()
+			if p.onAspect != nil {
+				name := job.key
+				if job.path != "" {
+					name = job.path
+				}
+				p.onAspect(name, pixels.Bounds().Dx(), pixels.Bounds().Dy())
+			}
 			sig.Set(core.ImageSource{Pixels: pixels})
 		})
 	}
@@ -289,6 +380,10 @@ func decodeRemoteThumb(read func(context.Context) ([]byte, error)) *image.RGBA {
 	defer cancel()
 	data, err := read(ctx)
 	if err != nil || len(data) == 0 {
+		return nil
+	}
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || config.Height < 1 || config.Width < 1 || config.Width > 60000000/config.Height {
 		return nil
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(data))
@@ -309,6 +404,9 @@ func decodeRemoteThumb(read func(context.Context) ([]byte, error)) *image.RGBA {
 		draw.Draw(out, out.Bounds(), decoded, b.Min, draw.Src)
 	} else {
 		xdraw.ApproxBiLinear.Scale(out, out.Bounds(), decoded, b, draw.Src, nil)
+	}
+	if orientation := parseEXIF(data).Orientation; orientation > 1 {
+		return applyOrientation(out, orientation)
 	}
 	return out
 }
