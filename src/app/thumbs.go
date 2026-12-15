@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -174,6 +175,24 @@ func (p *thumbPool) resetPending() {
 	clear(p.queued)
 	p.queue = p.queue[:0]
 	p.mu.Unlock()
+}
+
+func (p *thumbPool) clearRemote() {
+	p.mu.Lock()
+	p.gen++
+	for key, element := range p.entries {
+		if strings.HasPrefix(key, "web:") {
+			p.order.Remove(element)
+			delete(p.entries, key)
+		}
+	}
+	p.queue = slices.DeleteFunc(p.queue, func(job thumbJob) bool { return strings.HasPrefix(job.key, "web:") })
+	clear(p.queued)
+	for _, job := range p.queue {
+		p.queued[job.key] = true
+	}
+	p.mu.Unlock()
+	p.cache.clearRemoteThumbnails()
 }
 
 func (pool *thumbPool) localThumbnail(name string, size, modified int64, fallback string) *core.Signal[core.ImageSource] {

@@ -23,17 +23,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version-file: go.mod
           cache: true
+
+      - name: Verify previous release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq "[.[] | select(.tag_name != \"${GITHUB_REF_NAME}\") | .tag_name][0]")"
+          if [ -z "$previous" ] || [ "$previous" = "null" ]; then
+            echo "No previous release to verify"
+            exit 0
+          fi
+          conclusion="$(gh run list --workflow release.yml --branch "$previous" --limit 1 --json conclusion --jq '.[0].conclusion // ""')"
+          if [ "$conclusion" != "success" ]; then
+            echo "Previous release $previous workflow conclusion: $conclusion"
+            exit 1
+          fi
+          asset_count="$(gh release view "$previous" --json assets --jq '.assets | length')"
+          if [ "$asset_count" -lt 1 ]; then
+            echo "Previous release $previous has no assets"
+            exit 1
+          fi
+          echo "Previous release $previous succeeded with $asset_count assets"
 
       - name: Vet and test
         run: |
           go version
           go vet ./...
           go test -count=1 ./...
+          go tool nsgo test ./...
 
   build-apple:
     name: Build macOS (arm64/x64) & iOS/iPadOS (Universal IPA)
@@ -44,7 +69,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version-file: go.mod
           cache: true
 
       - name: Resolve version
@@ -82,7 +107,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version-file: go.mod
           cache: true
 
       - name: Resolve version
@@ -129,7 +154,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version-file: go.mod
           cache: true
 
       - name: Ensure Android NDK is available
@@ -203,6 +228,7 @@ jobs:
 
             ### 核心特性
             - 全端跟随系统浅/深色外观与原生控件（macOS / iOS / iPadOS / Windows / Android）
+            - 固定移动端四项导航、能力驱动侧栏与按源动态设置；内置 cum.st 分类、站内搜索和参数定制
             - 极简纯 Icon TikTok 风格竖屏刷播、图集底部 N 条分段进度横线、横屏 16:9 自动舒展画布
             - 内置纯 Go MoeJS 媒体插件运行时（支持 `.bar` / `.mjs` / `.ts` / `index.json` / `sources.json`）
           files: release-assets/*

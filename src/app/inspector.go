@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mcxen/AGP/src/plugin"
 	"github.com/mcxen/AGP/src/source"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -362,55 +361,12 @@ func (client *app) inspectorDetailTab() core.Node {
 					))
 				}
 
-				// Customizable parameters section when active source is an afp1 plugin
-				if afpSrc, ok := client.store.(*plugin.AFPMediaSource); ok {
-					m := afpSrc.Manifest()
-					activeParams := afpSrc.ActiveParams()
-					for k, v := range activeParams {
-						if client.pluginParamDrafts[m.ID] == nil {
-							client.pluginParamDrafts[m.ID] = map[string]string{}
-						}
-						if _, exists := client.pluginParamDrafts[m.ID][k]; !exists {
-							client.pluginParamDrafts[m.ID][k] = v
-						}
-					}
-					specs := m.Inputs
-					if len(specs) == 0 {
-						specs = []plugin.InputSpec{{Name: "query", Label: "搜索关键词（可选）"}}
-					}
-					paramNodes := []core.Node{
-						ui.Text("参数定制 · "+m.Name, 12.5, ui.Semibold, colors.Text),
-					}
-					for _, sp := range specs {
-						field := sp
-						curVal := client.paramsForPlugin(m.ID)[field.Name]
-						paramNodes = append(paramNodes, ui.Input{
-							Placeholder:  field.Label,
-							DefaultValue: curVal,
-							OnChange:     func(v string) { client.setPluginParamDraft(m.ID, field.Name, v) },
-							Style:        core.Style{Height: core.Pt(34)},
-						})
-					}
-					paramNodes = append(paramNodes, box(
-						core.Style{Direction: core.Row, Gap: 8},
-						ui.Button{
-							Text:    "应用参数并刷新",
-							Icon:    lucide.RefreshCw,
-							Variant: ui.ButtonPrimary,
-							Flex:    1,
-							OnPress: func() {
-								client.openFeed(m.ID, client.paramsForPlugin(m.ID), true)
-							},
-						},
-						ui.Button{
-							Text:    "置顶首页",
-							Variant: ui.ButtonSecondary,
-							OnPress: func() {
-								client.pinHomePlugin(m.ID, client.paramsForPlugin(m.ID))
-							},
-						},
+				profile := client.activeSourceProfile()
+				if profile.PluginID != "" {
+					nodes = append(nodes, inspectorCard(client.cx,
+						ui.Text("参数快捷操作 · "+profile.Title, 12.5, ui.Semibold, colors.Text),
+						client.pluginQuickActions(profile.PluginID),
 					))
-					nodes = append(nodes, inspectorCard(client.cx, paramNodes...))
 				}
 
 				return core.View{Style: core.Style{Gap: 10}, Children: nodes}
@@ -431,10 +387,6 @@ func (client *app) inspectorHomeTab() core.Node {
 				_ = client.sourceRev.Get()
 
 				var nodes []core.Node
-
-				if roots := client.seriesRootRows(); len(roots) > 0 {
-					nodes = append(nodes, inspectorCard(client.cx, append([]core.Node{ui.Text("本地短剧", 12, ui.Semibold, colors.Muted)}, roots...)...))
-				}
 
 				// Pinned Home items
 				if len(client.prefs.HomePins) > 0 {
@@ -505,7 +457,7 @@ func (client *app) inspectorHomeTab() core.Node {
 							}
 							return s
 						},
-						OnPress: func(core.PressEvent) { client.scan(st, ".") },
+						OnPress: func(core.PressEvent) { client.add(st) },
 						Children: []core.Node{
 							ui.Icon(lucide.Folder, 14, func() core.Color {
 								if active {

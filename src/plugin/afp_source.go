@@ -31,17 +31,25 @@ type AFPMediaSource struct {
 	runtime *AFPRuntime
 	proxy   *afpStreamProxy
 
-	mu         sync.RWMutex
-	categories []AFPCategory
-	rootItems  []AFPItem
-	catItems   map[string][]AFPItem
-	itemsByID  map[string]AFPItem
-	expanded   map[string][]source.Item
+	mu          sync.RWMutex
+	categories  []AFPCategory
+	rootItems   []AFPItem
+	catItems    map[string][]AFPItem
+	catPages    map[string]int
+	catMore     map[string]bool
+	searchItems map[string][]AFPItem
+	searchPages map[string]int
+	searchMore  map[string]bool
+	itemsByID   map[string]AFPItem
+	expanded    map[string][]source.Item
 }
 
 var (
-	_ source.Source        = (*AFPMediaSource)(nil)
-	_ source.GroupExpander = (*AFPMediaSource)(nil)
+	_ source.Source             = (*AFPMediaSource)(nil)
+	_ source.GroupExpander      = (*AFPMediaSource)(nil)
+	_ source.CategoryBrowser    = (*AFPMediaSource)(nil)
+	_ source.Searcher           = (*AFPMediaSource)(nil)
+	_ source.CapabilityProvider = (*AFPMediaSource)(nil)
 )
 
 // OpenAFPMediaSource compiles an afp1 package, loads its home feed (or search results when query is non-empty),
@@ -136,17 +144,22 @@ func OpenAFPMediaSourceWithParams(ctx context.Context, pkg *AFPPackage, query st
 	}
 
 	return &AFPMediaSource{
-		id:         fmt.Sprintf("afp1:%s:%x", pkg.Manifest.ID, sum[:8]),
-		title:      title,
-		pkg:        pkg,
-		params:     copyStringMap(settingsStringOnly(settings)),
-		runtime:    rt,
-		proxy:      proxy,
-		categories: list.Categories,
-		rootItems:  list.Items,
-		catItems:   map[string][]AFPItem{},
-		itemsByID:  itemsByID,
-		expanded:   map[string][]source.Item{},
+		id:          fmt.Sprintf("afp1:%s:%x", pkg.Manifest.ID, sum[:8]),
+		title:       title,
+		pkg:         pkg,
+		params:      copyStringMap(settingsStringOnly(settings)),
+		runtime:     rt,
+		proxy:       proxy,
+		categories:  list.Categories,
+		rootItems:   list.Items,
+		catItems:    map[string][]AFPItem{},
+		catPages:    map[string]int{},
+		catMore:     map[string]bool{},
+		searchItems: map[string][]AFPItem{},
+		searchPages: map[string]int{},
+		searchMore:  map[string]bool{},
+		itemsByID:   itemsByID,
+		expanded:    map[string][]source.Item{},
 	}, nil
 }
 
@@ -180,6 +193,140 @@ func (s *AFPMediaSource) Manifest() AFPManifest { return s.pkg.Manifest }
 
 // ActiveParams returns the parameter values active for this plugin session.
 func (s *AFPMediaSource) ActiveParams() map[string]string { return copyStringMap(s.params) }
+
+// SourceCapabilities exposes the afp1 methods this source can drive in UI.
+func (s *AFPMediaSource) SourceCapabilities() source.Capabilities {
+	return source.Capabilities{
+		FeedHome:      s.runtime.HasMethod("home"),
+		Categories:    s.runtime.HasMethod("category"),
+		RemoteSearch:  s.runtime.HasMethod("search"),
+		PlayFeed:      true,
+		MasonryGrid:   true,
+		PluginParams:  true,
+		RefreshSource: true,
+	}
+}
+
+// Categories returns the categories discovered by home(). The home entry is
+// retained so callers can always provide a stable return-to-home action.
+func (s *AFPMediaSource) Categories() []source.Category {
+	if !s.runtime.HasMethod("category") {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]source.Category, 0, len(s.categories))
+	for _, category := range s.categories {
+		id := strings.TrimSpace(category.ID)
+		if id == "" {
+			continue
+		}
+		name := strings.TrimSpace(category.Name)
+		if name == "" {
+			name = id
+		}
+		out = append(out, source.Category{ID: id, Name: name, IsHome: category.IsHome})
+	}
+	return out
+}
+
+// LoadCategory loads and caches one category page. Page one replaces the
+// cached feed, while later pages append de-duplicated items.
+func (s *AFPMediaSource) LoadCategory(ctx context.Context, categoryID string, page int) (source.Page, error) {
+	if err := ctx.Err(); err != nil {
+		return source.Page{}, err
+	}
+	if !s.runtime.HasMethod("category") {
+		return source.Page{}, errors.New("该插件未实现 category() 方法")
+	}
+	if page <= 0 {
+		page = 1
+	}
+	result, err := s.runtime.Category(ctx, categoryID, page)
+	if err != nil {
+		return source.Page{}, err
+	}
+	normalized := s.normalizeFeedLocked(result.Items, categoryID, page)
+
+	s.mu.Lock()
+	if page == 1 {
+		s.catItems[categoryID] = normalized
+	} else {
+		s.catItems[categoryID] = appendAFPItems(s.catItems[categoryID], normalized)
+	}
+	s.catPages[categoryID] = page
+	s.catMore[categoryID] = result.HasMore
+	for _, item := range s.catItems[categoryID] {
+		s.itemsByID[item.ID] = item
+	}
+	items := s.buildFeedItemsLocked(s.catItems[categoryID])
+	s.mu.Unlock()
+	return source.Page{Items: items, Categories: s.Categories(), HasMore: result.HasMore}, nil
+}
+
+// Search runs a remote query and returns one stable lazy-feed page.
+func (s *AFPMediaSource) Search(ctx context.Context, keyword string, page int) (source.Page, error) {
+	if err := ctx.Err(); err != nil {
+		return source.Page{}, err
+	}
+	if !s.runtime.HasMethod("search") {
+		return source.Page{}, errors.New("该插件未实现 search() 方法")
+	}
+	keyword = strings.TrimSpace(keyword)
+	if page <= 0 {
+		page = 1
+	}
+	result, err := s.runtime.Search(ctx, keyword, page)
+	if err != nil {
+		return source.Page{}, err
+	}
+	normalized := s.normalizeFeedLocked(result.Items, "search:"+keyword, page)
+
+	s.mu.Lock()
+	if page == 1 {
+		s.searchItems[keyword] = normalized
+	} else {
+		s.searchItems[keyword] = appendAFPItems(s.searchItems[keyword], normalized)
+	}
+	s.searchPages[keyword] = page
+	s.searchMore[keyword] = result.HasMore
+	for _, item := range s.searchItems[keyword] {
+		s.itemsByID[item.ID] = item
+	}
+	items := s.buildFeedItemsLocked(s.searchItems[keyword])
+	s.mu.Unlock()
+	return source.Page{Items: items, Categories: s.Categories(), HasMore: result.HasMore}, nil
+}
+
+func (s *AFPMediaSource) normalizeFeedLocked(feed []AFPItem, scope string, page int) []AFPItem {
+	out := make([]AFPItem, 0, len(feed))
+	seen := make(map[string]bool, len(feed))
+	for i := range feed {
+		item := feed[i]
+		if strings.TrimSpace(item.ID) == "" {
+			item.ID = fmt.Sprintf("%s-%d-%d", scope, page, i+1)
+		}
+		if seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
+		out = append(out, item)
+	}
+	return out
+}
+
+func appendAFPItems(existing, next []AFPItem) []AFPItem {
+	seen := make(map[string]bool, len(existing)+len(next))
+	out := make([]AFPItem, 0, len(existing)+len(next))
+	for _, item := range append(append([]AFPItem(nil), existing...), next...) {
+		if seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
+		out = append(out, item)
+	}
+	return out
+}
 
 // List returns category folders + lazy media items for the root, or category items for "cat/<id>".
 func (s *AFPMediaSource) List(ctx context.Context, dir string) ([]source.Item, error) {

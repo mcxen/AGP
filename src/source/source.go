@@ -40,6 +40,60 @@ type Source interface {
 	Close() error
 }
 
+// Category is one browseable feed section exposed by a remote source.
+type Category struct {
+	ID     string
+	Name   string
+	IsHome bool
+}
+
+// Page is one immutable browse result. HasMore lets callers append another
+// page without replacing a source's cached feed.
+type Page struct {
+	Items      []Item
+	Categories []Category
+	HasMore    bool
+}
+
+// CategoryBrowser is implemented by sources that can load a category feed.
+type CategoryBrowser interface {
+	Categories() []Category
+	LoadCategory(context.Context, string, int) (Page, error)
+}
+
+// Searcher is implemented by sources that can query their catalog remotely.
+type Searcher interface {
+	Search(context.Context, string, int) (Page, error)
+}
+
+// Capabilities describes the context views and settings a source supports.
+// It is deliberately data-only so UI code never has to inspect concrete
+// source types or key prefixes.
+type Capabilities struct {
+	FileTree       bool
+	SeriesShelf    bool
+	FeedHome       bool
+	Categories     bool
+	RemoteSearch   bool
+	AppendItems    bool
+	PlayFeed       bool
+	MasonryGrid    bool
+	LocalSort      bool
+	ImageGrouping  bool
+	RecursiveScan  bool
+	SeriesRoots    bool
+	PluginParams   bool
+	SMBConnection  bool
+	RefreshSource  bool
+	SeriesAutoNext bool
+	ClearItems     bool
+}
+
+// CapabilityProvider lets a source opt into the capability-driven UI.
+type CapabilityProvider interface {
+	SourceCapabilities() Capabilities
+}
+
 // GroupExpander is an optional interface implemented by dynamic/plugin media sources
 // whose top-level post groups expand lazily into full media lists on demand.
 type GroupExpander interface {

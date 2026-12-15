@@ -436,6 +436,7 @@ func (client *app) desktopLayout() core.Node {
 func (client *app) mobileLayout() core.Node {
 	colors := ui.ColorsOf(client.cx)
 	stageSize := core.NewSignal(client.cx, core.Size{})
+	exploreSize := core.NewSignal(client.cx, core.Size{})
 	gridScroll := &core.Ref{}
 	sourcesScroll := &core.Ref{}
 
@@ -464,23 +465,9 @@ func (client *app) mobileLayout() core.Node {
 	}
 
 	gridTab := ui.NavPage(client.cx, nsbase.NavPage{
-		Title: "发现",
+		Title: "探索",
 		Children: []core.Node{
-			core.View{
-				Style: fill,
-				OnLayout: func(bounds core.Bounds) {
-					stageSize.Set(bounds.Size)
-				},
-				Children: []core.Node{
-					core.Dynamic(func(*core.Scope) core.Node {
-						_ = client.listRev.Get()
-						if len(client.groups) == 0 {
-							return client.emptyState()
-						}
-						return client.masonryView(stageSize, gridScroll)
-					}),
-				},
-			},
+			client.mobileExploreBody(exploreSize, gridScroll),
 		},
 	}, ui.NavHeader{
 		Scroll: gridScroll,
@@ -533,63 +520,29 @@ func (client *app) mobileLayout() core.Node {
 		},
 	})
 
-	queueTab := ui.NavPage(client.cx, nsbase.NavPage{
-		Title:            "侧栏内容",
+	settingsPage := ui.NavPage(client.cx, nsbase.NavPage{
+		Title:            "设置",
 		HeaderLargeTitle: client.cx.Env().OS() == core.OSIOS && !client.cx.Env().Simulated(),
 		Children: []core.Node{
-			core.View{
-				Style: fill.Merge(core.Style{
-					Padding: core.Edges{Top: 8, Left: 12, Right: 12},
-					Gap:     8,
-				}),
-				Children: []core.Node{
-					appSegmented(client.cx, "侧栏内容切换", []ui.Option[int]{
-						{Value: 0, Label: "列表"},
-						{Value: 1, Label: "详情"},
-						{Value: 2, Label: "首页"},
-					}, client.inspectorTabSig.Get, client.inspectorTabSig.Set, true, true),
-					core.Dynamic(func(*core.Scope) core.Node {
-						switch client.inspectorTabSig.Get() {
-						case 1:
-							return client.inspectorDetailTab()
-						case 2:
-							return client.inspectorHomeTab()
-						default:
-							return box(
-								fill.Merge(core.Style{Gap: 8}),
-								appSegmented(client.cx, "筛选范围", []ui.Option[string]{
-									{Value: "", Label: "全部"},
-									{Value: "收藏", Label: "收藏"},
-									{Value: "历史", Label: "历史"},
-								}, client.filterSig.Get, client.setFilter, true, true),
-								client.inspectorPlaylistTab(),
-							)
-						}
-					}),
+			core.Scroll{
+				Style: fill,
+				StyleFunc: func() core.Style {
+					return core.Style{Padding: core.Edges{Top: 14, Left: 16, Right: 16, Bottom: 24 + ui.TabBarInset(client.cx)}}
 				},
+				Children: []core.Node{client.settingsBody()},
 			},
 		},
-	}, ui.NavHeader{
-		Scroll: &client.queueRef,
-		Trailing: []core.Node{
-			navHeaderAction(lucide.SlidersHorizontal, "排序与设置", func() { client.show("sort") }),
-		},
-		Symbols: func() []core.HeaderSymbol {
-			return []core.HeaderSymbol{
-				{Name: "slider.horizontal.3", Label: "排序与设置"},
-			}
-		},
-	})
+	}, ui.NavHeader{})
 
 	tabs := []ui.ShellTab{
 		{
-			Text:       "首页",
+			Text:       "播放",
 			SystemIcon: "play.rectangle.fill",
 			Icon:       lucide.Play,
 			Content:    func(*core.Scope) core.Node { return playTab },
 		},
 		{
-			Text:       "发现",
+			Text:       "探索",
 			SystemIcon: "square.grid.2x2.fill",
 			Icon:       lucide.LayoutGrid,
 			Content:    func(*core.Scope) core.Node { return gridTab },
@@ -601,10 +554,10 @@ func (client *app) mobileLayout() core.Node {
 			Content:    func(*core.Scope) core.Node { return sourcesTab },
 		},
 		{
-			Text:       "列表",
-			SystemIcon: "list.bullet",
-			Icon:       lucide.ListVideo,
-			Content:    func(*core.Scope) core.Node { return queueTab },
+			Text:       "设置",
+			SystemIcon: "gearshape.fill",
+			Icon:       lucide.Settings,
+			Content:    func(*core.Scope) core.Node { return settingsPage },
 		},
 	}
 
@@ -645,6 +598,7 @@ func (client *app) mobileLayout() core.Node {
 			"smb":     "连接 SMB 服务器",
 			"drama":   "短剧目录订阅",
 			"sort":    "设置",
+			"queue":   "播放列表",
 			"help":    "手势与快捷键",
 		}[route]
 
@@ -658,6 +612,8 @@ func (client *app) mobileLayout() core.Node {
 			body = client.dramaDialogBody()
 		case "sort":
 			body = client.settingsBody()
+		case "queue":
+			body = client.inspectorPlaylistTab()
 		case "help":
 			body = client.helpDialogBody()
 		}
@@ -707,119 +663,120 @@ func (client *app) mobileLayout() core.Node {
 
 func (client *app) mobileTopBar() core.Node {
 	colors := ui.ColorsOf(client.cx)
-	return core.Show{
-		When: func() bool { return client.focus.Get() || client.hudVisible.Get() },
-		Then: func(*core.Scope) core.Node {
-			return core.View{
-				PointerEvents: core.PointerEventsBoxNone,
-				StyleFunc: func() core.Style {
-					top := max(core.Points(10), core.Insets(client.cx).Top+4)
-					return core.Style{
-						Position:   core.Absolute,
-						Top:        core.Pt(top),
-						Left:       core.Pt(12),
-						Right:      core.Pt(12),
-						Height:     core.Pt(36),
-						Direction:  core.Row,
-						AlignItems: core.AlignCenter,
-						Gap:        8,
+	return core.View{
+		TestID:        "mobile-top-bar",
+		PointerEvents: core.PointerEventsBoxNone,
+		StyleFunc: func() core.Style {
+			top := max(core.Points(10), core.Insets(client.cx).Top+4)
+			style := core.Style{
+				Position:   core.Absolute,
+				Top:        core.Pt(top),
+				Left:       core.Pt(12),
+				Right:      core.Pt(12),
+				Height:     core.Pt(36),
+				Direction:  core.Row,
+				AlignItems: core.AlignCenter,
+				Gap:        8,
+			}
+			if !client.focus.Get() && !client.hudVisible.Get() {
+				style.Visibility = core.VisibilityHidden
+				style.Opacity = core.Alpha(0)
+			}
+			return style
+		},
+		Children: []core.Node{
+			core.Show{
+				When: func() bool { return !client.focus.Get() },
+				Then: func(*core.Scope) core.Node {
+					return core.View{
+						Role:  core.RoleButton,
+						Label: "切换媒体源",
+						Style: core.Style{
+							Height:       core.Pt(34),
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Padding:      core.Symmetric(0, 12),
+							Gap:          6,
+							MaxWidth:     core.Pt(200),
+							FocusVisible: ui.FocusRing(client.cx, 1),
+						},
+						StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
+						OnPress: func(core.PressEvent) {
+							client.sourceNavigation()
+						},
+						Children: []core.Node{
+							core.Text{
+								MaxLines:      1,
+								EllipsizeMode: core.EllipsizeMiddle,
+								Style:         core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1)},
+								StyleFunc:     ui.Colored(colors.Text),
+								ContentFunc: func() string {
+									_ = client.sourceRev.Get()
+									return client.navigationTitle()
+								},
+							},
+							ui.Icon(lucide.ChevronDown, 13, colors.Muted),
+						},
 					}
 				},
-				Children: []core.Node{
-					core.Show{
-						When: func() bool { return !client.focus.Get() },
-						Then: func(*core.Scope) core.Node {
-							return core.View{
-								Role:  core.RoleButton,
-								Label: "切换媒体源",
-								Style: core.Style{
-									Height:     core.Pt(34),
-									Direction:  core.Row,
-									AlignItems: core.AlignCenter,
-									Padding:    core.Symmetric(0, 12),
-									Gap:        6,
-									MaxWidth:   core.Pt(200),
-									FocusVisible: ui.FocusRing(client.cx, 1),
-								},
-								StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
-								OnPress: func(core.PressEvent) {
-									client.sourceNavigation()
-								},
-								Children: []core.Node{
-									core.Text{
-										MaxLines:      1,
-										EllipsizeMode: core.EllipsizeMiddle,
-										Style:         core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1)},
-										StyleFunc:     ui.Colored(colors.Text),
-										ContentFunc: func() string {
-											_ = client.sourceRev.Get()
-											return client.navigationTitle()
-										},
-									},
-									ui.Icon(lucide.ChevronDown, 13, colors.Muted),
-								},
-							}
+			},
+			box(fill),
+			core.Show{
+				When: func() bool { return client.sleepText.Get() != "" },
+				Then: func(*core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{
+							Height:     core.Pt(34),
+							Direction:  core.Row,
+							AlignItems: core.AlignCenter,
+							Padding:    core.Symmetric(0, 10),
+							Gap:        5,
 						},
-					},
-					box(fill),
-					core.Show{
-						When: func() bool { return client.sleepText.Get() != "" },
-						Then: func(*core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{
-									Height:     core.Pt(34),
-									Direction:  core.Row,
-									AlignItems: core.AlignCenter,
-									Padding:    core.Symmetric(0, 10),
-									Gap:        5,
-								},
-								StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
-								OnPress: func(core.PressEvent) {
-									client.setSleepTimer(0, false)
-									client.toast(ui.ToastInfo, "已取消定时关闭", "")
-								},
-								Children: []core.Node{
-									ui.Icon(lucide.Moon, 13, colors.Accent),
-									core.Text{
-										Style:       core.Style{FontSize: 12, FontWeight: ui.Medium, FontVariant: core.FontTabularNums},
-										StyleFunc:   ui.Colored(colors.Accent),
-										ContentFunc: client.sleepText.Get,
-									},
-								},
-							}
+						StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
+						OnPress: func(core.PressEvent) {
+							client.setSleepTimer(0, false)
+							client.toast(ui.ToastInfo, "已取消定时关闭", "")
 						},
-					},
-					core.Show{
-						When: client.focus.Get,
-						Then: func(*core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{
-									Width:          core.Pt(34),
-									Height:         core.Pt(34),
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifyCenter,
-								},
-								StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
-								OnPress:   func(core.PressEvent) { client.command("f") },
-								Children:  []core.Node{ui.Icon(lucide.Minimize2, 16, colors.Text)},
-							}
+						Children: []core.Node{
+							ui.Icon(lucide.Moon, 13, colors.Accent),
+							core.Text{
+								Style:       core.Style{FontSize: 12, FontWeight: ui.Medium, FontVariant: core.FontTabularNums},
+								StyleFunc:   ui.Colored(colors.Accent),
+								ContentFunc: client.sleepText.Get,
+							},
 						},
-						Else: func(*core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{
-									Width:          core.Pt(34),
-									Height:         core.Pt(34),
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifyCenter,
-								},
-								StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
-								OnPress:   func(core.PressEvent) { client.command("f") },
-								Children:  []core.Node{ui.Icon(lucide.Maximize2, 16, colors.Text)},
-							}
-						},
-					},
+					}
 				},
-			}
+			},
+			core.Show{
+				When: client.focus.Get,
+				Then: func(*core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{
+							Width:          core.Pt(34),
+							Height:         core.Pt(34),
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+						},
+						StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
+						OnPress:   func(core.PressEvent) { client.command("f") },
+						Children:  []core.Node{ui.Icon(lucide.Minimize2, 16, colors.Text)},
+					}
+				},
+				Else: func(*core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{
+							Width:          core.Pt(34),
+							Height:         core.Pt(34),
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+						},
+						StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
+						OnPress:   func(core.PressEvent) { client.command("f") },
+						Children:  []core.Node{ui.Icon(lucide.Maximize2, 16, colors.Text)},
+					}
+				},
+			},
 		},
 	}
 }
@@ -890,39 +847,16 @@ func (client *app) sidebar() core.Node {
 		Children: []core.Node{glyph(lucide.Flower(), 17, core.RGB(0xffffff))},
 	}
 
-	navButtons := core.Dynamic(func(*core.Scope) core.Node {
+	topNavButtons := core.Dynamic(func(*core.Scope) core.Node {
 		_ = client.sourceRev.Get()
-		isGrid := client.gridMode.Get()
-		filter := client.filterSig.Get()
 		atHome := client.store == nil && client.shelf == nil
-		_, watchingSeries := client.store.(*episodeSource)
 		expanded := client.sidebarExpanded.Get()
 		return box(
 			core.Style{AlignItems: core.AlignCenter, Gap: 6},
 			sidebarAction(client.cx, "首页与订阅管理", lucide.House, atHome, expanded, client.goHome),
-			sidebarAction(client.cx, "本地短剧", lucide.Clapperboard, client.shelf != nil || watchingSeries, expanded, client.localMode),
-			sidebarAction(client.cx, "推荐刷播  G", lucide.Play, client.store != nil && !watchingSeries && !isGrid && filter == "", expanded, func() {
-				if filter != "" {
-					client.filterSig.Set("")
-					client.refreshQueue()
-				}
-				client.setGridMode(false)
-			}),
-			sidebarAction(client.cx, "瀑布流探索  G", lucide.LayoutGrid, isGrid, expanded, func() {
-				if filter != "" {
-					client.filterSig.Set("")
-					client.refreshQueue()
-				}
-				client.setGridMode(true)
-			}),
-			sidebarAction(client.cx, "当前目录收藏", lucide.Heart, filter == "收藏", expanded, func() {
-				client.setFilter("收藏")
-			}),
-			sidebarAction(client.cx, "当前目录历史", lucide.Clock, filter == "历史", expanded, func() {
-				client.setFilter("历史")
-			}),
 		)
 	})
+	contextSection := client.sidebarContextSection()
 
 	sep := core.View{
 		Style:     core.Style{Width: core.Pt(24), Height: core.Pt(1), Margin: core.Symmetric(6, 0)},
@@ -999,10 +933,11 @@ func (client *app) sidebar() core.Node {
 		Children: []core.Node{
 			topSpacer,
 			brandMark,
-			navButtons,
+			topNavButtons,
 			sep,
 			sourceBtn,
 			addSourceMenu,
+			contextSection,
 			box(fill),
 			footer,
 		},
@@ -2503,8 +2438,8 @@ func (client *app) settingsBody() core.Node {
 		Label: "设置分类", Equal: true, Variant: ui.TabsUnderline,
 		Value: client.settingsTab.Get, OnChange: client.settingsTab.Set,
 		Options: []ui.Option[int]{
-			{Value: settingsPlayback, Label: "播放"},
-			{Value: settingsLibrary, Label: "媒体库"},
+			{Value: settingsPlayback, Label: "播放（全局）"},
+			{Value: settingsLibrary, Label: "当前源"},
 			{Value: settingsPlugins, Label: "插件"},
 			{Value: settingsMCP, Label: "MCP"},
 		},
@@ -2513,7 +2448,7 @@ func (client *app) settingsBody() core.Node {
 		var content core.Node
 		switch client.settingsTab.Get() {
 		case settingsLibrary:
-			content = client.librarySettings()
+			content = client.currentSourceSettings()
 		case settingsPlugins:
 			content = client.pluginsDialogBody()
 		case settingsMCP:
@@ -2831,7 +2766,7 @@ func (client *app) openSourceRows(withRemove bool) []core.Node {
 			icon = lucide.Radio
 		}
 		rows = append(rows, sourceRow(icon, store.Title(), detail, store.Key(), active, func() {
-			client.scan(store, ".")
+			client.add(store)
 		}))
 	}
 	for _, card := range client.localHomeCards() {
@@ -3133,6 +3068,8 @@ func (client *app) helpDialogBody() core.Node {
 		{"M / V / R", "静音 / 倍速记忆 / 循环或连播"},
 		{"B / Q / F / G", "导航栏 / 播放列表 / 沉浸模式 / 瀑布流"},
 		{"O / S / H", "打开目录 / 播放与字幕设置 / 指南"},
+		{"↑ / ↓ / ← / → / Enter", "文件树移动 / 折叠 / 展开 / 打开"},
+		{"⌘K 或 /", "聚焦当前插件源站内搜索"},
 		{"右键画面", "音轨、字幕、画质增强、定时关闭与复制文件"},
 	}
 	var rows []core.Node

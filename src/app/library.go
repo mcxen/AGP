@@ -76,6 +76,7 @@ type preferences struct {
 	Volume          float64
 	Rate            float64
 	Loop            *bool
+	SeriesAutoNext  *bool `json:"series_auto_next,omitempty"`
 	AutoHide        *bool
 	Enhance         int
 	FitCover        bool
@@ -98,6 +99,13 @@ func (prefs preferences) loopEnabled() bool {
 		return true
 	}
 	return *prefs.Loop
+}
+
+func (prefs preferences) seriesAutoNextEnabled() bool {
+	if prefs.SeriesAutoNext == nil {
+		return true
+	}
+	return *prefs.SeriesAutoNext
 }
 
 func (prefs preferences) autoHideEnabled() bool {

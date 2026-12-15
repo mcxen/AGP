@@ -334,6 +334,12 @@ func (cache *historyCache) thumbnail(key, fingerprint string) *image.RGBA {
 	return result
 }
 
+func (cache *historyCache) clearRemoteThumbnails() {
+	if cache.available() {
+		_, _ = cache.db.Exec(`DELETE FROM local_thumbnails WHERE path LIKE 'web:%'`)
+	}
+}
+
 func (cache *historyCache) storeThumbnail(key, fingerprint string, pixels *image.RGBA) {
 	if pixels == nil || !cache.available() {
 		return

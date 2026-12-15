@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 	xdraw "golang.org/x/image/draw"
 )
@@ -152,6 +153,15 @@ func (client *app) backdrop() core.Node {
 func (client *app) frostedPillStyle(radius core.Points) core.Style {
 	cx := client.cx
 	colors := ui.ColorsOf(cx)
+	if mobile.IsAvailable(cx) {
+		return core.Style{
+			Background:   ui.Alpha(colors.Surface(), 0.92),
+			CornerRadius: radius,
+			BorderCurve:  core.BorderCurveContinuous,
+			BorderWidth:  1,
+			BorderColor:  colors.Border(),
+		}
+	}
 	bg := ui.Alpha(colors.Surface(), 0.84)
 	if cx.Env().IncreaseContrast() {
 		return core.Style{
@@ -197,15 +207,14 @@ func mediaPlateStyle(radius core.Points, active bool, accent core.Color) core.St
 		border = ui.Alpha(core.RGB(0xffffff), .28)
 	}
 	return core.Style{
-		Background:      bg,
-		CornerRadius:    radius,
-		BorderCurve:     core.BorderCurveContinuous,
-		BorderWidth:     1,
-		BorderColor:     border,
-		BackdropFilters: []core.Filter{core.Blur(16)},
-		Hover:           &core.Style{Background: core.RGBA(0x18181f, .68)},
-		Active:          &core.Style{Opacity: core.Alpha(0.84)},
-		Transition:      core.Transition{Duration: 120 * time.Millisecond, Easing: core.EaseOut},
+		Background:   bg,
+		CornerRadius: radius,
+		BorderCurve:  core.BorderCurveContinuous,
+		BorderWidth:  1,
+		BorderColor:  border,
+		Hover:        &core.Style{Background: core.RGBA(0x18181f, .68)},
+		Active:       &core.Style{Opacity: core.Alpha(0.84)},
+		Transition:   core.Transition{Duration: 120 * time.Millisecond, Easing: core.EaseOut},
 	}
 }
 

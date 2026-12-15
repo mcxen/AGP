@@ -270,6 +270,18 @@ func TestBuiltinCumPluginAndCustomCreatorParam(t *testing.T) {
 	if len(items) < 1 || items[len(items)-1].Author != "patreon/6255090" {
 		t.Fatalf("unexpected default cum items: %+v", items)
 	}
+	if !src.SourceCapabilities().Categories || !src.SourceCapabilities().RemoteSearch {
+		t.Fatalf("cum.st source should expose category and search capabilities: %+v", src.SourceCapabilities())
+	}
+	if categories := src.Categories(); len(categories) == 0 {
+		t.Fatal("cum.st home page should expose category navigation")
+	}
+	if page, err := src.Search(context.Background(), "Lake", 1); err != nil || len(page.Items) == 0 {
+		t.Fatalf("cum.st keyword search failed: items=%d err=%v", len(page.Items), err)
+	}
+	if page, err := src.LoadCategory(context.Background(), src.Categories()[0].ID, 1); err != nil || len(page.Items) == 0 {
+		t.Fatalf("cum.st category browse failed: items=%d err=%v", len(page.Items), err)
+	}
 	postGroupID := items[len(items)-1].Group
 	media, err := src.ExpandGroup(context.Background(), postGroupID)
 	if err != nil {

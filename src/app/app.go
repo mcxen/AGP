@@ -76,6 +76,7 @@ type app struct {
 	hudSig          *core.Signal[hudBadge]
 	hudVisible      *core.Signal[bool]
 	autoHide        *core.Signal[bool]
+	seriesAutoNext  *core.Signal[bool]
 	boostSig        *core.Signal[float64]
 	sleepText       *core.Signal[string]
 	gridMode        *core.Signal[bool]
@@ -84,6 +85,16 @@ type app struct {
 	mobileTab       *core.Signal[int]
 	mobileNav       *base.Nav[string]
 	sidebarExpanded *core.Signal[bool]
+	sourceSearchRef core.Ref
+	treeActive      bool
+	browseCancel    context.CancelFunc
+	browseID        uint64
+	browseLoading   *core.Signal[bool]
+	browseMode      string
+	browseKey       string
+	browsePage      int
+	browseHasMore   bool
+	browseAutoplay  bool
 
 	prefs               preferences
 	config              string
@@ -140,6 +151,7 @@ type app struct {
 	exifGen             uint64
 	aspectMu            sync.RWMutex
 	aspectCache         map[string]float64
+	sourceStates        map[string]sourceViewState
 }
 
 func WindowOptions() []nsgo.Option {
@@ -271,6 +283,7 @@ func newApp(cx *core.Scope, config string) *app {
 		hudSig:              core.NewSignal(cx, hudBadge{}),
 		hudVisible:          core.NewSignal(cx, true),
 		autoHide:            core.NewSignal(cx, prefs.autoHideEnabled()),
+		seriesAutoNext:      core.NewSignal(cx, prefs.seriesAutoNextEnabled()),
 		boostSig:            core.NewSignal(cx, 0.0),
 		sleepText:           core.NewSignal(cx, ""),
 		gridMode:            core.NewSignal(cx, false),
@@ -279,6 +292,7 @@ func newApp(cx *core.Scope, config string) *app {
 		mobileTab:           core.NewSignal(cx, 0),
 		mobileNav:           base.NewNav(cx, "tabs"),
 		sidebarExpanded:     core.NewSignal(cx, prefs.SidebarExpanded),
+		browseLoading:       core.NewSignal(cx, false),
 		toaster:             ui.NewToaster(cx),
 		thumbs:              newThumbPool(cx, 3, 256, cache),
 		plugins:             plugin.NewManager(filepath.Join(filepath.Dir(config), "plugins")),
@@ -288,6 +302,7 @@ func newApp(cx *core.Scope, config string) *app {
 		dir:                 ".",
 		exifCache:           make(map[string]time.Time),
 		aspectCache:         make(map[string]float64),
+		sourceStates:        make(map[string]sourceViewState),
 		pluginCreatorInputs: make(map[string]string),
 		pluginParamDrafts:   make(map[string]map[string]string),
 		expandingGroups:     make(map[string]bool),
@@ -342,7 +357,7 @@ func newApp(cx *core.Scope, config string) *app {
 	})
 
 	cx.Effect(func() {
-		client.compact.Set(cx.Env().Window().Width < 920)
+		client.compact.Set(cx.Env().Window().Width < 800)
 	})
 
 	// Auto-advance or sleep-after-item when a non-looping video finishes.
@@ -408,6 +423,9 @@ func newApp(cx *core.Scope, config string) *app {
 
 	cx.Cleanup(func() {
 		client.cancelMedia()
+		if client.browseCancel != nil {
+			client.browseCancel()
+		}
 		if client.market.cancel != nil {
 			client.market.cancel()
 		}
@@ -654,10 +672,13 @@ func (client *app) show(panel string) {
 			client.mobileTab.Set(2)
 			return
 		case "queue":
+			client.mobileNav.Push("queue")
+			return
+		case "sort":
 			client.mobileNav.PopToRoot()
 			client.mobileTab.Set(3)
 			return
-		case "folders", "smb", "drama", "sort", "help":
+		case "folders", "smb", "drama", "help":
 			client.mobileNav.Push(panel)
 			return
 		}
@@ -767,7 +788,11 @@ func recent(items []string, value string, limit int) []string {
 }
 
 func (client *app) add(store source.Source) {
-	client.scanSource(store, ".", scanOptions{register: true})
+	dir := "."
+	if state, ok := client.sourceStates[store.Key()]; ok && fs.ValidPath(state.Dir) {
+		dir = state.Dir
+	}
+	client.scanSource(store, dir, scanOptions{register: true})
 }
 
 func (client *app) rememberStore(store source.Source) {
@@ -893,6 +918,35 @@ func (client *app) scanSource(store source.Source, dir string, options scanOptio
 			client.thumbs.resetPending()
 			client.store = store
 			client.dir = dir
+			if client.browseCancel != nil {
+				client.browseCancel()
+				client.browseCancel = nil
+			}
+			client.browseLoading.Set(false)
+			client.treeActive = false
+			state := client.sourceState()
+			state.Dir = dir
+			if state.TreeExpanded == nil {
+				state.TreeExpanded = map[string]bool{}
+			}
+			if state.TreeChildren == nil {
+				state.TreeChildren = map[string][]source.Item{}
+			}
+			if state.TreeLoading == nil {
+				state.TreeLoading = map[string]bool{}
+			}
+			if state.TreeErrors == nil {
+				state.TreeErrors = map[string]string{}
+			}
+			client.sourceStates[store.Key()] = state
+			profile := client.activeSourceProfile()
+			restoreSearch := ""
+			restoreCategory := ""
+			if profile.Capabilities.RemoteSearch && strings.TrimSpace(state.Search) != "" {
+				restoreSearch = strings.TrimSpace(state.Search)
+			} else if profile.Capabilities.Categories && strings.TrimSpace(state.CategoryID) != "" {
+				restoreCategory = strings.TrimSpace(state.CategoryID)
+			}
 			if catalog, ok := store.(*source.Collection); ok && strings.HasPrefix(store.Key(), "drama:") {
 				client.prefs.migrateCatalog(catalog)
 				client.persist()
@@ -918,6 +972,12 @@ func (client *app) scanSource(store source.Source, dir string, options scanOptio
 				client.engine.clear()
 				client.rowSig.Set(client.pos.Row)
 				client.colSig.Set(client.pos.Column)
+			} else if restoreSearch != "" {
+				client.browseAutoplay = true
+				client.browseSearch(restoreSearch)
+			} else if restoreCategory != "" {
+				client.browseAutoplay = true
+				client.browseCategory(restoreCategory)
 			} else {
 				client.play()
 			}
@@ -1559,6 +1619,12 @@ func (client *app) presented() {
 }
 
 func (client *app) advancePlayback() {
+	if _, isSeries := client.store.(*episodeSource); isSeries && !client.seriesAutoNext.GetUntracked() {
+		client.engine.paused.Set(true)
+		client.engine.apply()
+		client.flashHUD(lucide.Pause(), "已关闭自动连播", hudMuted)
+		return
+	}
 	client.moveTo(client.pos.neighbor(client.groups, 1))
 }
 
@@ -1650,8 +1716,7 @@ func (client *app) toggleSidebarExpanded() {
 func (client *app) toggleQueue() {
 	if client.narrow() || client.gridMode.GetUntracked() {
 		if mobile.IsAvailable(client.cx) {
-			client.mobileNav.PopToRoot()
-			client.mobileTab.Set(3)
+			client.show("queue")
 			return
 		}
 		if client.panelSig.GetUntracked() == "queue" {
@@ -1727,6 +1792,28 @@ func (client *app) command(key string) {
 	}
 	if client.panelSig.GetUntracked() != "" {
 		return
+	}
+	if client.treeActive {
+		switch key {
+		case "up":
+			client.moveTreeCursor(-1)
+			return
+		case "down":
+			client.moveTreeCursor(1)
+			return
+		case "left":
+			client.treeMoveHorizontal(false)
+			return
+		case "right":
+			client.treeMoveHorizontal(true)
+			return
+		case "enter":
+			client.openTreeSelection()
+			return
+		case "escape":
+			client.treeActive = false
+			return
+		}
 	}
 	eng := client.engine
 	if client.gridMode.GetUntracked() {
@@ -1834,6 +1921,9 @@ func (client *app) command(key string) {
 	case "h":
 		client.show("help")
 		return
+	case "mod+k", "/":
+		client.focusSourceSearch()
+		return
 	case ",":
 		client.stepFrame(-1)
 		return
@@ -1866,7 +1956,7 @@ func (client *app) command(key string) {
 
 func (client *app) bind() {
 	repeatKeys := []string{"up", "down", "left", "right", "j", "k", ",", "."}
-	keys := strings.Fields("up down left right home end pageup pagedown space escape m r c g mod+g f l b [ q ] o mod+o s mod+, h j k v , . enter")
+	keys := strings.Fields("up down left right home end pageup pagedown space escape m r c g mod+g f l b [ q ] o mod+o s mod+, h j k v , . enter mod+k /")
 	for _, key := range keys {
 		k := key
 		client.cx.OnKeyWith(k, core.KeyOptions{

@@ -32,8 +32,9 @@ type MediaSource struct {
 }
 
 var (
-	_ source.Source        = (*MediaSource)(nil)
-	_ source.GroupExpander = (*MediaSource)(nil)
+	_ source.Source             = (*MediaSource)(nil)
+	_ source.GroupExpander      = (*MediaSource)(nil)
+	_ source.CapabilityProvider = (*MediaSource)(nil)
 )
 
 // OpenOptions configures opening a MoeJS plugin against a creator URL.
@@ -121,9 +122,21 @@ func OpenMediaSource(ctx context.Context, manifest Manifest, script, creatorURL 
 	}, nil
 }
 
-func (s *MediaSource) Key() string   { return s.id }
-func (s *MediaSource) Title() string { return s.title }
-func (s *MediaSource) Close() error  { return s.proxy.Close() }
+func (s *MediaSource) Key() string        { return s.id }
+func (s *MediaSource) Title() string      { return s.title }
+func (s *MediaSource) Close() error       { return s.proxy.Close() }
+func (s *MediaSource) Manifest() Manifest { return s.manifest }
+
+func (s *MediaSource) SourceCapabilities() source.Capabilities {
+	return source.Capabilities{
+		FeedHome:      true,
+		RemoteSearch:  true,
+		PlayFeed:      true,
+		MasonryGrid:   true,
+		PluginParams:  true,
+		RefreshSource: true,
+	}
+}
 
 // List returns the root media group entries (initially lazy cover items until expanded).
 func (s *MediaSource) List(ctx context.Context, dir string) ([]source.Item, error) {

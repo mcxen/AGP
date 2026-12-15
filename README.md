@@ -10,8 +10,8 @@ AcayFlower 是用 Go 和 NSGo 编写的个人媒体播放器。打开一个目�
 git clone https://github.com/mcxen/AGP.git
 cd AGP
 go mod download
-go tool nsgo build -target macos_arm64 -installers=false
-open dist/AcayFlower-0.1.0-macos_arm64/AcayFlower.app
+go tool nsgo build -version 0.5.0 -target macos_arm64 -installers=false
+open dist/AcayFlower-0.5.0-macos_arm64/AcayFlower.app
 ```
 
 `nsgo build` 会获取播放器的原生依赖。已有 FFmpeg 9 动态库时也可以直接执行 `go run . /path/to/media`。支持从桌面拖入本地目录、单个媒体文件或剧集 JSON。
@@ -32,6 +32,8 @@ open dist/AcayFlower-0.1.0-macos_arm64/AcayFlower.app
 
 播放列表先排序，再把相邻图片合成一组。例如 `1.mp4`、`2.jpg`、`3.png`、`4.mov` 会显示为三项。缩略图可以直接跳转。收藏和历史按当前目录筛选。
 
+桌面端侧栏采用「固定顶层 + 当前源上下文 + 固定底部」结构；本地目录与 SMB 提供懒加载文件树，在线插件按能力显示推荐、分类和站内搜索。设置页分为「播放（全局）/ 当前源 / 插件 / MCP」，只显示当前源有效的控件。手机端底部导航固定为「播放 / 探索 / 媒体源 / 设置」四项。
+
 | 操作 | 快捷键 / 手势 |
 | --- | --- |
 | 上一项 / 下一项 | ↑ / ↓、Page Up / Page Down、滚轮 / 上下滑动 |
@@ -45,6 +47,8 @@ open dist/AcayFlower-0.1.0-macos_arm64/AcayFlower.app
 | 画布充满 / 适应 | C / 双指捏合（记忆比例） |
 | 边栏、播放队列、沉浸、退出 | B、Q、F、Esc |
 | 打开目录、播放与字幕设置、指南 | O / ⌘O、S / ⌘,、H |
+| 文件树移动、折叠、展开、打开 | ↑ / ↓、← / →、Enter |
+| 当前插件源站内搜索 | ⌘K / `/`（回车执行，清空返回推荐首页） |
 | 音轨/字幕/画质/定时/复制文件 | 右键画面或队列项、系统原生菜单栏 |
 
 ## 接入媒体
@@ -61,7 +65,7 @@ open dist/AcayFlower-0.1.0-macos_arm64/AcayFlower.app
 - **三槽环形预载与零黑屏切换**：当前、下一项与上一项常驻三层缓冲；正向与反向切换均可命中热槽实现零延迟切帧。切换时立即暂停旧槽音频避免串音，目标视频首帧或图片解码及 EXIF 方向校正完成后再切换可见层。解码后的图片进入有界 LRU 缓存（16 张 / 72 MiB 上限）。
 - **虚拟化队列与 LIFO 缩略图池**：播放队列基于 NSGo 原生 `core.List` 复用单元格并支持实时搜索，万级目录流畅滚动；视频缩略图采用 256 项 LRU 与可见优先（LIFO）工作池，并直接复用已解码首帧。
 - **自然排序与惰性 EXIF**：排序键预分配后稳定排序，当前 Apple M4 基准中 10,000 项约 `8.05 ms`、`3 allocs/op`；选择「拍摄时间」时仅并行读取 JPEG EXIF 头部。
-- **跟随系统外观与全原生控件**：采用 `core.AppearanceSystem` 实时响应系统浅色与深色模式，提供双套 Forest Sage 强调色与自适应通透液态玻璃（`core.GlassRegular` + macOS `WindowMaterialUnderWindow`）。Apple 平台启用原生 `NSSegmentedControl`/`UISegmentedControl`、`NSSlider`/`UISlider`、`NSProgressIndicator`/`UIActivityIndicatorView` 与 `NSSwitch`/`UISwitch`；iOS / Android 采用原生 `ui.TabShell`（`UITabBar` / Material 3 导航栏）、`ui.NavPage`（`UINavigationBar` 大标题与 SF Symbols 栏按钮）及 `mobile.Immersive` 沉浸式全屏；桌面端保留原生菜单栏、右键菜单、`KeepAwake` 防休眠、弹簧布局动画与单轴对齐三栏浮空工作区。
+- **跟随系统外观与全原生控件**：采用 `core.AppearanceSystem` 实时响应系统浅色与深色模式；背景、表面和强调色仍使用 AcayFlower 自定义调色板，并非完全系统原生调色板。Apple 平台启用原生 `NSSegmentedControl`/`UISegmentedControl`、`NSSlider`/`UISlider`、`NSProgressIndicator`/`UIActivityIndicatorView` 与 `NSSwitch`/`UISwitch`；iOS / Android 采用原生 `ui.TabShell`（`UITabBar` / Material 3 导航栏）、`ui.NavPage`（`UINavigationBar` 大标题与 SF Symbols 栏按钮）及 `mobile.Immersive` 沉浸式全屏；桌面端保留原生菜单栏、右键菜单、`KeepAwake` 防休眠、弹簧布局动画与单轴对齐三栏浮空工作区。
 - **精细化视频播放体验**：支持悬浮自动隐藏控制条与底部细进度丝带、长按临时倍速、分区双击进退/点赞、双指捏合切换铺满/适应、断点续播与倍速/比例记忆、多音轨与内外挂字幕（自动发现同名字幕 `.srt`/`.vtt`/`.ass` 并实时渲染）、定时关闭及 GPU 实时画质增强。
 
 核心源码位于 [src/app](src/app) 与 [src/source](src/source)，根目录 [main.go](main.go) 仅为构建入口。
