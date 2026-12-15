@@ -1,14 +1,77 @@
 name: AcayFlower
 id: com.mcxen.acayflower
-version: 0.4.0
+version: 0.4.1
+copyright: "© 2026 mcxen (GNU AGPL v3)"
 licenses:
   allow: [modernc.org/memory, modernc.org/sqlite]
+icon:
+  apple: assets/AppIcon.icns
+  png: assets/Icon.png
+  windows: assets/IconWindows.png
+  linux: assets/IconLinux.png
+  android:
+    png: assets/Icon.png
+    foreground: assets/IconAndroidForeground.png
+    background: assets/IconAndroidBackground.png
+    monochrome: assets/IconAndroidMonochrome.png
+launch_screen:
+  background: "#F7F7F8"
+  image: assets/Launch.png
+  progress: "#FE2C55"
+  dark:
+    background: "#0B0B0E"
+    image: assets/Launch.png
+    progress: "#FF3B5C"
 dev:
   target: native
 build:
   output: dist
   targets: [macos_arm64, macos_x64, windows_x64, windows_arm64, linux_x64, ios, ios_simulator, android_arm64]
 apple:
+  requires_full_screen: false
   info:
     NSLocalNetworkUsageDescription: 连接你选择的局域网媒体服务器
     NSPhotoLibraryUsageDescription: 浏览你授权的照片和视频
+    NSAppTransportSecurity:
+      NSAllowsArbitraryLoads: true
+      NSAllowsLocalNetworking: true
+macos:
+  category: public.app-category.video
+linux:
+  categories: [AudioVideo, Video, Player]
+android:
+  loopback_cleartext: true
+  uses_cleartext_traffic: true
+file_types:
+  - name: AcayFlower 插件包
+    extensions: [afplugin]
+    conforms: [public.json]
+    mime: [application/json]
+  - name: iDuanJu 插件包
+    extensions: [idjplugin]
+    conforms: [public.json]
+    mime: [application/json]
+  - name: MoeJS 插件包
+    extensions: [bar]
+    conforms: [public.data]
+  - name: 短剧订阅目录
+    id: public.json
+    extensions: [json]
+    role: viewer
+    conforms: [public.text]
+    mime: [application/json]
+  - name: 视频媒体
+    id: public.movie
+    extensions: [mp4, mov, m4v, mkv, webm, avi, ts, m2ts, flv, mpg, mpeg, m3u8, wmv]
+    role: viewer
+    conforms: [public.audiovisual-content]
+    mime: [video/mp4, video/quicktime, video/x-matroska, video/webm]
+  - name: 图片媒体
+    id: public.image
+    extensions: [jpg, jpeg, png, gif, webp, bmp, tif, tiff]
+    role: viewer
+    conforms: [public.content]
+    mime: [image/jpeg, image/png, image/gif, image/webp]
+  - name: 媒体文件夹
+    folders: true
+    role: viewer

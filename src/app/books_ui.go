@@ -80,7 +80,7 @@ func (client *app) bookCard(book shelfBook, width core.Points, index int) core.N
 	)
 	text := []core.Node{core.Text{Content: book.name, MaxLines: 2, EllipsizeMode: core.EllipsizeTail, Style: core.Style{Color: ink, FontWeight: ui.Semibold, FontSize: 16, LineHeight: 21}}}
 	if book.last.Name != "" {
-		text = append(text, core.Text{Content: progressSummary(book.last), MaxLines: 2, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{Color: core.RGB(0xeee2cb), FontSize: 11, LineHeight: 15}})
+		text = append(text, core.Text{Content: progressSummary(book.last), MaxLines: 2, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{Color: core.RGB(0xeee2cb), FontSize: 11, LineHeight: 15, FontVariant: core.FontTabularNums}})
 		if book.last.Duration > 0 {
 			text = append(text, client.homeProgressBar(book.last))
 		}
@@ -91,8 +91,8 @@ func (client *app) bookCard(book shelfBook, width core.Points, index int) core.N
 		border = core.RGB(0xffcd83)
 	}
 	return core.View{
-		TestID: fmt.Sprintf("home-book-%d", index), Label: book.name + " · " + label,
-		Style:    core.Style{Width: core.Pt(width), Height: core.Pt(width * 1.36), CornerRadius: 8, ShadowColor: core.RGBA(0x100703, .55), ShadowOffset: core.Point{X: 3, Y: 4}, ShadowRadius: 6, Background: base, Hover: &core.Style{Opacity: core.Alpha(.9)}},
+		TestID: fmt.Sprintf("home-book-%d", index), Role: core.RoleButton, Label: book.name + " · " + label,
+		Style:    core.Style{Width: core.Pt(width), Height: core.Pt(width * 1.36), CornerRadius: 8, ShadowColor: core.RGBA(0x100703, .55), ShadowOffset: core.Point{X: 3, Y: 4}, ShadowRadius: 6, Background: base, Hover: &core.Style{Opacity: core.Alpha(.9)}, FocusVisible: ui.FocusRing(client.cx, 2)},
 		OnPress:  func(core.PressEvent) { client.expandBook(book) },
 		Children: []core.Node{box(fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Overflow: core.Hidden, BorderWidth: 1, BorderColor: border, CornerRadius: 8}), art...)},
 	}
@@ -120,7 +120,7 @@ func (client *app) bookDetails(book shelfBook) core.Node {
 			art = append(art, core.Image{Style: layer(), ResizeMode: core.Cover, SourceFunc: sig.Get})
 		}
 		tiles = append(tiles, core.View{
-			Label: name, Style: core.Style{Width: core.Pt(122), Gap: 6}, OnPress: func(core.PressEvent) { open() },
+			Role: core.RoleButton, Label: name, Style: core.Style{Width: core.Pt(122), Gap: 6, CornerRadius: 8, FocusVisible: ui.FocusRing(client.cx, 2)}, OnPress: func(core.PressEvent) { open() },
 			Children: []core.Node{box(core.Style{Height: core.Pt(85), CornerRadius: 8, Overflow: core.Hidden, Background: colors.Inset(), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, art...), title(client.cx, name, 12, colors.Text)},
 		})
 	}
@@ -141,11 +141,11 @@ func (client *app) bookDetails(book shelfBook) core.Node {
 	var body core.Node
 	switch {
 	case preview.busy:
-		body = box(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, appSpinner(client.cx, "正在加载预览", false), ui.Text("正在加载预览…", 12, ui.Regular, colors.Muted))
+		body = box(core.Style{Height: core.Pt(116), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8}, appSpinner(client.cx, "正在加载预览", false), ui.Text("正在加载预览…", 12, ui.Regular, colors.Muted))
 	case preview.err != "":
-		body = core.Text{Content: preview.err, MaxLines: 2, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}
+		body = box(core.Style{MinHeight: core.Pt(116), JustifyContent: core.JustifyCenter}, core.Text{Content: preview.err, MaxLines: 2, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)})
 	case len(tiles) == 0:
-		body = ui.Text("暂无可预览的内容", 13, ui.Regular, colors.Muted)
+		body = box(core.Style{Height: core.Pt(116), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, ui.Text("暂无可预览的内容", 13, ui.Regular, colors.Muted))
 	default:
 		body = core.Scroll{Horizontal: true, Style: core.Style{Height: core.Pt(116)}, Children: []core.Node{box(core.Style{Direction: core.Row, Gap: 12}, tiles...)}}
 	}
@@ -187,7 +187,7 @@ func (client *app) homeWelcomeView() core.Node {
 				}
 			}
 			if len(cards) == 0 {
-				cards = append(cards, ui.Text("选择文件夹，把第一部短剧放上书架", 14, ui.Medium, colors.Muted))
+				cards = append(cards, ui.Text("添加目录或短剧开始观看", 14, ui.Medium, colors.Muted))
 			}
 			content = append(content,
 				box(core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 24, Padding: core.Edges{Top: 26, Left: 12, Right: 12}, MinHeight: core.Pt(138)}, cards...),

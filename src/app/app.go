@@ -22,6 +22,7 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -331,6 +332,14 @@ func newApp(cx *core.Scope, config string) *app {
 
 	client.bind()
 	client.installMenus()
+	cx.OnOpenFiles(func(paths []string) {
+		for _, item := range paths {
+			if strings.TrimSpace(item) != "" {
+				client.openPath(item)
+				break
+			}
+		}
+	})
 
 	cx.Effect(func() {
 		client.compact.Set(cx.Env().Window().Width < 920)
@@ -861,6 +870,7 @@ func (client *app) scanSource(store source.Source, dir string, options scanOptio
 					absolute := strings.TrimPrefix(store.Key(), "local:")
 					client.prefs.Local = recent(client.prefs.Local, absolute, 8)
 					client.rememberLocalSource(absolute)
+					desktop.AddRecentFile(client.cx, absolute)
 					client.persist()
 				}
 			}
@@ -2234,6 +2244,27 @@ func (client *app) removePlugin(id string) {
 
 func (client *app) connect(open func(context.Context) (source.Source, error)) {
 	client.connectSource("", open)
+}
+
+func (client *app) connectSMB(values [5]string) {
+	connect := func() {
+		client.connect(func(ctx context.Context) (source.Source, error) {
+			return source.Connect(ctx, source.SMBOptions{
+				Address:  values[0],
+				Share:    values[1],
+				User:     values[2],
+				Password: values[3],
+				Domain:   values[4],
+			})
+		})
+	}
+	client.cx.RequestPermission(core.PermissionLocalNetwork, func(status core.PermissionStatus) {
+		if status == core.PermissionDenied {
+			client.toast(ui.ToastError, "未授予本地网络权限", "请在系统设置中允许 AcayFlower 访问局域网")
+			return
+		}
+		connect()
+	})
 }
 
 func (client *app) connectSource(feed string, open func(context.Context) (source.Source, error)) {

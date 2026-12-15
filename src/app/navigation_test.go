@@ -284,7 +284,7 @@ func TestMobileAlbumAddAndSourceSwitching(test *testing.T) {
 
 	window.Post(func() { client.show("sources") })
 	window.WaitFor("text:3 张照片", 3*time.Second)
-	openSec := window.FindMounted("text:已打开与最近（点击切换）")
+	openSec := window.FindMounted("text:已打开与最近")
 	addSec := window.FindMounted("text:添加媒体源")
 	if openSec == nil || addSec == nil || openSec.Bounds().Origin.Y > addSec.Bounds().Origin.Y {
 		test.Fatalf("expected opened sources above add grid: open=%v add=%v", openSec, addSec)

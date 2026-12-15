@@ -212,9 +212,10 @@ func mediaPlateStyle(radius core.Points, active bool, accent core.Color) core.St
 func hoverStyle(cx *core.Scope) core.Style {
 	colors := ui.ColorsOf(cx)
 	return core.Style{
-		Hover:      &core.Style{Background: colors.Hover()},
-		Active:     &core.Style{Background: colors.Pressed()},
-		Transition: core.Transition{Duration: 110 * time.Millisecond, Easing: core.EaseOut},
+		Hover:        &core.Style{Background: colors.Hover()},
+		Active:       &core.Style{Background: colors.Pressed()},
+		FocusVisible: ui.FocusRing(cx, -2),
+		Transition:   core.Transition{Duration: 110 * time.Millisecond, Easing: core.EaseOut},
 	}
 }
 

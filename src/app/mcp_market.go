@@ -626,7 +626,7 @@ func (client *app) pluginInstalledTab() core.Node {
 				Children: []core.Node{
 					ui.Text("还没有安装插件", 13.5, ui.Semibold, colors.Text),
 					core.Text{
-						Content:   "可以切到「插件市场」一键浏览安装，直接拖入 .bar / .mjs 文件，或通过 MCP 让 AI 帮你写插件。",
+						Content:   "从插件市场安装，或导入本地插件文件",
 						Style:     core.Style{FontSize: 12, TextAlign: core.TextAlignCenter, LineHeight: 18},
 						StyleFunc: ui.Colored(colors.Muted),
 					},
@@ -654,9 +654,6 @@ func (client *app) pluginInstalledTab() core.Node {
 				ui.Icon(lucide.Sparkles, 15, colors.Accent),
 				title(client.cx, p.Name, 14, colors.Text),
 				box(fill),
-				pillIcon(client.cx, "置顶到首页", lucide.Heart, nil, colors.Accent, func() {
-					client.pinHomePlugin(p.ID, client.paramsForPlugin(p.ID))
-				}),
 				pillIcon(client.cx, "上传到插件市场", lucide.Plus, nil, colors.Accent, func() { client.preparePublishPlugin(p.ID) }),
 				pillIcon(client.cx, "卸载插件", lucide.X, nil, colors.Muted, func() { client.removePlugin(p.ID) }),
 			))
@@ -840,17 +837,17 @@ func (client *app) pluginMarketTab() core.Node {
 		if client.market.showCustom {
 			bodyNodes = append(bodyNodes, customAddCard)
 		}
-		if len(client.market.items) > 0 {
-			if client.market.err != "" {
-				bodyNodes = append(bodyNodes, ui.Text("更新失败，正在显示上次缓存的市场列表", 12, ui.Medium, colors.Muted))
-			} else if client.market.loading {
-				bodyNodes = append(bodyNodes, ui.Text("已加载缓存，正在更新…", 12, ui.Medium, colors.Muted))
-			}
-			if client.market.search == "" && client.market.typeFilter == "" {
-				bodyNodes = append(bodyNodes, client.marketHighlights(active))
-			}
+		if len(client.market.items) > 0 && client.market.search == "" && client.market.typeFilter == "" {
+			bodyNodes = append(bodyNodes, client.marketHighlights(active))
 		}
 		bodyNodes = append(bodyNodes, typeTabs, searchBar)
+		if len(client.market.items) > 0 {
+			if client.market.err != "" {
+				bodyNodes = append(bodyNodes, ui.Text("更新失败，当前显示缓存列表", 11.5, ui.Medium, colors.Muted))
+			} else if client.market.loading {
+				bodyNodes = append(bodyNodes, ui.Text("正在后台刷新列表…", 11.5, ui.Medium, colors.Muted))
+			}
+		}
 
 		switch {
 		case client.market.loading && len(client.market.items) == 0:
@@ -1008,7 +1005,6 @@ func (client *app) pluginUploadTab() core.Node {
 		}
 
 		nodes := []core.Node{
-			ui.Text("基于 AcayFlower 通用媒体插件协议 (afp1)：POST /api/plugins/publish，支持发布到自建开放插件网关。", 12, ui.Regular, colors.Muted),
 			box(
 				core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				ui.Text("目标市场", 12.5, ui.Medium, colors.Text),
@@ -1228,7 +1224,7 @@ func (client *app) pluginMCPTab() core.Node {
 
 		copyGrid := box(
 			core.Style{Gap: 8},
-			ui.Text("一键复制配置给 AI 助手（Claude Code / Cursor / Codex / T3 Code）", 12, ui.Medium, colors.Muted),
+			ui.Text("复制配置到 AI 助手", 12, ui.Medium, colors.Muted),
 			box(
 				core.Style{Direction: core.Row, Gap: 8},
 				copyAction("复制 AI 完整提示词", mcpAIPrompt(m)),

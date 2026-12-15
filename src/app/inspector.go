@@ -84,6 +84,8 @@ func (client *app) homeProgressBar(progress MediaProgress) core.Node {
 func (client *app) localSourceRow(card homeSourceSnapshot) core.Node {
 	colors := ui.ColorsOf(client.cx)
 	return core.View{
+		Role:  core.RoleButton,
+		Label: card.Title,
 		Style: core.Style{
 			Direction:    core.Row,
 			AlignItems:   core.AlignCenter,
@@ -98,7 +100,7 @@ func (client *app) localSourceRow(card homeSourceSnapshot) core.Node {
 			box(
 				fill.Merge(core.Style{Gap: 3}),
 				core.Text{Content: card.Title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: core.Style{FontSize: 13, FontWeight: ui.Medium}, StyleFunc: ui.Colored(colors.Text)},
-				core.Text{Content: progressSummary(card.Last), MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)},
+				core.Text{Content: progressSummary(card.Last), MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 11, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Muted)},
 				client.homeProgressBar(card.Last),
 			),
 		},
@@ -300,7 +302,7 @@ func (client *app) inspectorDetailTab() core.Node {
 					// Interactive attachments / group items list
 					if len(batch) > 1 {
 						var attNodes []core.Node
-						attNodes = append(attNodes, ui.Text(fmt.Sprintf("本组媒体 (%d)", len(batch)), 12, ui.Semibold, colors.Muted))
+						attNodes = append(attNodes, core.Text{Content: fmt.Sprintf("本组媒体 (%d)", len(batch)), Style: core.Style{FontSize: 12, FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Muted)})
 						for i, sub := range batch {
 							colIdx := i
 							sItem := sub
@@ -310,6 +312,8 @@ func (client *app) inspectorDetailTab() core.Node {
 								icon = lucide.Play
 							}
 							attNodes = append(attNodes, core.View{
+								Role:  core.RoleButton,
+								Label: sItem.Name,
 								Style: core.Style{
 									Direction:    core.Row,
 									AlignItems:   core.AlignCenter,
@@ -318,10 +322,11 @@ func (client *app) inspectorDetailTab() core.Node {
 									CornerRadius: 8,
 								},
 								StyleFunc: func() core.Style {
+									s := hoverStyle(client.cx)
 									if isCur {
-										return core.Style{Background: ui.TintsOf(client.cx).Accent()}
+										s.Background = ui.TintsOf(client.cx).Accent()
 									}
-									return hoverStyle(client.cx)
+									return s
 								},
 								OnPress: func(core.PressEvent) {
 									client.jumpTo(rowIdx, colIdx)
@@ -342,7 +347,7 @@ func (client *app) inspectorDetailTab() core.Node {
 											if isCur {
 												c = colors.Accent()
 											}
-											return core.Style{FontSize: 12.5, Color: c, FlexShrink: core.Shrink(1)}
+											return core.Style{FontSize: 12.5, Color: c, FlexShrink: core.Shrink(1), FontVariant: core.FontTabularNums}
 										},
 									},
 								},
@@ -353,7 +358,7 @@ func (client *app) inspectorDetailTab() core.Node {
 				} else {
 					nodes = append(nodes, inspectorCard(client.cx,
 						ui.Text("暂未选择媒体", 13.5, ui.Semibold, colors.Text),
-						core.Text{Content: "打开本地文件夹或从首页选择预置订阅，即可在这里查看正文说明、原图分辨率与多图/视频附件。", Style: core.Style{FontSize: 12, LineHeight: 18}, StyleFunc: ui.Colored(colors.Muted)},
+						core.Text{Content: "选择媒体后显示简介、分辨率与附件", Style: core.Style{FontSize: 12, LineHeight: 18}, StyleFunc: ui.Colored(colors.Muted)},
 					))
 				}
 
@@ -434,11 +439,13 @@ func (client *app) inspectorHomeTab() core.Node {
 				// Pinned Home items
 				if len(client.prefs.HomePins) > 0 {
 					pinChildren := []core.Node{
-						ui.Text(fmt.Sprintf("首页订阅与置顶 (%d)", len(client.prefs.HomePins)), 12, ui.Semibold, colors.Muted),
+						core.Text{Content: fmt.Sprintf("首页订阅与置顶 (%d)", len(client.prefs.HomePins)), Style: core.Style{FontSize: 12, FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Muted)},
 					}
 					for _, p := range client.prefs.HomePins {
 						pin := p
 						pinChildren = append(pinChildren, core.View{
+							Role:  core.RoleButton,
+							Label: pin.Title,
 							Style: core.Style{
 								Direction:    core.Row,
 								AlignItems:   core.AlignCenter,
@@ -482,6 +489,8 @@ func (client *app) inspectorHomeTab() core.Node {
 					sourceKeys[st.Key()] = true
 					active := client.store == st
 					srcChildren = append(srcChildren, core.View{
+						Role:  core.RoleButton,
+						Label: st.Title(),
 						Style: core.Style{
 							Direction:    core.Row,
 							AlignItems:   core.AlignCenter,
@@ -490,10 +499,11 @@ func (client *app) inspectorHomeTab() core.Node {
 							CornerRadius: 8,
 						},
 						StyleFunc: func() core.Style {
+							s := hoverStyle(client.cx)
 							if active {
-								return core.Style{Background: ui.TintsOf(client.cx).Accent()}
+								s.Background = ui.TintsOf(client.cx).Accent()
 							}
-							return hoverStyle(client.cx)
+							return s
 						},
 						OnPress: func(core.PressEvent) { client.scan(st, ".") },
 						Children: []core.Node{
@@ -583,16 +593,19 @@ func pillActionChip(cx *core.Scope, text string, active bool, press func()) core
 	colors := ui.ColorsOf(cx)
 	tints := ui.TintsOf(cx)
 	return core.View{
+		Role:  core.RoleButton,
+		Label: text,
 		Style: core.Style{
 			Padding:      core.Symmetric(4, 10),
 			CornerRadius: 13,
 			BorderWidth:  1,
 		},
 		StyleFunc: func() core.Style {
+			s := hoverStyle(cx)
 			if active {
-				return core.Style{Background: tints.Accent(), BorderColor: colors.Accent()}
+				return core.Style{Background: tints.Accent(), BorderColor: colors.Accent(), FocusVisible: s.FocusVisible}
 			}
-			return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}.Merge(hoverStyle(cx))
+			return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}.Merge(s)
 		},
 		OnPress: func(core.PressEvent) { press() },
 		Children: []core.Node{

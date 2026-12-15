@@ -96,15 +96,18 @@ func (client *app) seriesCard(shelf *seriesShelf, show localSeries, width core.P
 			ui.Icon(lucide.Clapperboard, 30, colors.Muted),
 			core.Image{Style: layer(), ResizeMode: core.Cover, SourceFunc: preview.Get},
 			box(core.Style{Position: core.Absolute, Bottom: core.Pt(9), Right: core.Pt(9), Padding: core.Symmetric(4, 8), CornerRadius: 7, Background: core.RGBA(0x09090b, .72)},
-				ui.Text(count, 11.5, ui.Semibold, func() core.Color { return core.RGB(0xffffff) })),
+				core.Text{Content: count, Style: core.Style{FontSize: 11.5, FontWeight: ui.Semibold, Color: core.RGB(0xffffff), FontVariant: core.FontTabularNums}}),
 		},
 	}
+	statusText := title(client.cx, status, 12, colors.Muted)
+	statusText.Style.FontVariant = core.FontTabularNums
 	return core.View{
+		Role:      core.RoleButton,
 		Label:     name + " · " + count + " · " + status,
 		Style:     core.Style{Gap: 6, CornerRadius: 12},
 		StyleFunc: func() core.Style { return hoverStyle(client.cx) },
 		OnPress:   func(core.PressEvent) { client.playSeries(shelf, show) },
-		Children:  []core.Node{art, title(client.cx, name, 14, colors.Text), title(client.cx, status, 12, colors.Muted)},
+		Children:  []core.Node{art, title(client.cx, name, 14, colors.Text), statusText},
 	}
 }
 
@@ -121,12 +124,16 @@ func (client *app) seriesRootRows() []core.Node {
 				break
 			}
 		}
+		detailText := title(client.cx, detail, 11.5, colors.Muted)
+		detailText.Style.FontVariant = core.FontTabularNums
 		rows = append(rows, core.View{
+			Role:      core.RoleButton,
+			Label:     name,
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(9, 10), CornerRadius: 10},
 			StyleFunc: func() core.Style { return hoverStyle(client.cx) },
 			OnPress:   func(core.PressEvent) { client.openSeriesRoot(target) },
 			Children: []core.Node{ui.Icon(lucide.Clapperboard, 17, colors.Accent),
-				box(fill.Merge(core.Style{Gap: 3}), title(client.cx, name, 14, colors.Text), title(client.cx, detail, 11.5, colors.Muted)),
+				box(fill.Merge(core.Style{Gap: 3}), title(client.cx, name, 14, colors.Text), detailText),
 				ui.Icon(lucide.ChevronRight, 15, colors.Muted)},
 		})
 	}

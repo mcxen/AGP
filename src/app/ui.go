@@ -66,6 +66,7 @@ func railIcon(cx *core.Scope, tip string, icon func() *core.SVG, active bool, pr
 	children = append(children, ui.Icon(icon, 19, fg))
 
 	btn := core.View{
+		Role:    core.RoleButton,
 		Label:   tip,
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		Style: core.Style{
@@ -105,6 +106,7 @@ func sidebarAction(cx *core.Scope, tip string, icon func() *core.SVG, active, ex
 		background = tints.Accent()
 	}
 	return core.View{
+		Role:    core.RoleButton,
 		Label:   tip,
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		Style: core.Style{
@@ -170,6 +172,7 @@ func pillIcon(cx *core.Scope, tip string, icon func() *core.SVG, selected func()
 	colors := ui.ColorsOf(cx)
 	tints := ui.TintsOf(cx)
 	btn := core.View{
+		Role:    core.RoleButton,
 		Label:   tip,
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		Style: core.Style{
@@ -727,6 +730,8 @@ func (client *app) mobileTopBar() core.Node {
 						When: func() bool { return !client.focus.Get() },
 						Then: func(*core.Scope) core.Node {
 							return core.View{
+								Role:  core.RoleButton,
+								Label: "切换媒体源",
 								Style: core.Style{
 									Height:     core.Pt(34),
 									Direction:  core.Row,
@@ -734,6 +739,7 @@ func (client *app) mobileTopBar() core.Node {
 									Padding:    core.Symmetric(0, 12),
 									Gap:        6,
 									MaxWidth:   core.Pt(200),
+									FocusVisible: ui.FocusRing(client.cx, 1),
 								},
 								StyleFunc: func() core.Style { return client.frostedPillStyle(17) },
 								OnPress: func(core.PressEvent) {
@@ -1058,6 +1064,8 @@ func (client *app) topBar() core.Node {
 								},
 							},
 							core.View{
+								Role:  core.RoleButton,
+								Label: "切换媒体源",
 								Style: core.Style{
 									Height:       core.Pt(24),
 									Direction:    core.Row,
@@ -1286,12 +1294,14 @@ func (client *app) tiktokActionRail() core.Node {
 
 	actionBtn := func(tip string, size core.Points, active func() bool, accentTint func() core.Color, content func() core.Node, press func()) core.Node {
 		circle := core.View{
+			Role:  core.RoleButton,
 			Label: tip,
 			Style: core.Style{
 				Width:          core.Pt(size),
 				Height:         core.Pt(size),
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
+				FocusVisible:   ui.FocusRing(client.cx, 1),
 			},
 			StyleFunc: func() core.Style {
 				isOn := active != nil && active()
@@ -1467,6 +1477,7 @@ func (client *app) tiktokFeedSteppers() core.Node {
 		return ui.Tooltip{
 			Text: tip,
 			Trigger: core.View{
+				Role:    core.RoleButton,
 				Label:   tip,
 				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 				Style: core.Style{
@@ -1474,6 +1485,7 @@ func (client *app) tiktokFeedSteppers() core.Node {
 					Height:         core.Pt(36),
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifyCenter,
+					FocusVisible:   ui.FocusRing(client.cx, 1),
 				},
 				StyleFunc: func() core.Style { return client.frostedPillStyle(18) },
 				OnPress:   func(core.PressEvent) { press() },
@@ -1734,7 +1746,7 @@ func (client *app) tiktokBottomBar() core.Node {
 							Then: func(*core.Scope) core.Node {
 								return core.View{
 									PointerEvents: core.PointerEventsNone,
-									Style:         core.Style{AlignItems: core.AlignCenter, Margin: core.Edges{Bottom: 6}},
+									Style:         core.Style{Position: core.Absolute, Bottom: core.Pt(20), Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter},
 									Children: []core.Node{
 										core.View{
 											Style:     core.Style{Padding: core.Symmetric(3, 10)},
@@ -1822,9 +1834,9 @@ func (client *app) tiktokBottomBar() core.Node {
 						}
 
 						if groupBars != nil {
-							return box(core.Style{Gap: 2}, timeToast, scrubber, groupBars)
+							return core.View{Style: core.Style{Gap: 2}, Children: []core.Node{scrubber, groupBars, timeToast}}
 						}
-						return box(core.Style{}, timeToast, scrubber)
+						return core.View{Children: []core.Node{scrubber, timeToast}}
 					}),
 				},
 			}
@@ -2078,7 +2090,7 @@ func (client *app) emptyState() core.Node {
 		filter := client.filterSig.Get()
 		query := strings.TrimSpace(client.searchSig.Get())
 		heading := "当前目录为空"
-		sub := "可以切换子文件夹、自定义参数或打开其他媒体源"
+		sub := "当前位置暂无媒体"
 		if query != "" {
 			heading = "未找到匹配项"
 			sub = "没有文件名包含「" + query + "」的媒体"
@@ -2346,6 +2358,14 @@ func (client *app) virtualQueueList(ref *core.Ref) core.Node {
 			}
 
 			return core.View{
+				Role: core.RoleButton,
+				LabelFunc: func() string {
+					batch := getBatch()
+					if len(batch) == 0 {
+						return ""
+					}
+					return batch[0].Name
+				},
 				Style: core.Style{
 					MinHeight:    core.Pt(58),
 					Direction:    core.Row,
@@ -2605,8 +2625,7 @@ func (client *app) librarySettings() core.Node {
 	}
 	rows = append(rows, client.seriesRootRows()...)
 	sections = append(sections, ui.FormSection{Title: "本地短剧", Children: rows})
-	sections = append(sections, ui.FormSection{Title: "缓存与显示", Children: []core.Node{
-		ui.FormRow{Title: "本地封面缓存", Detail: "自动保存缩略图，文件变更后重新生成", Icon: lucide.Images},
+	sections = append(sections, ui.FormSection{Title: "快捷打开", Children: []core.Node{
 		ui.FormRow{Title: "打开本地文件夹", Icon: lucide.FolderOpen, OnPress: client.pickDirectory},
 	}})
 	if client.cx.Env().Desktop() {
@@ -2852,9 +2871,10 @@ func (client *app) sourceQuickTile(icon func() *core.SVG, titleText, detailText 
 				border = colors.Accent()
 			}
 			return core.Style{
-				Background:  bg,
-				BorderColor: border,
-				Hover:       &core.Style{Background: colors.Hover()},
+				Background:   bg,
+				BorderColor:  border,
+				FocusVisible: ui.FocusRing(client.cx, -1),
+				Hover:        &core.Style{Background: colors.Hover()},
 			}
 		},
 		OnPress: func(core.PressEvent) { press() },
@@ -2899,7 +2919,7 @@ func (client *app) sourcesPageSections() core.Node {
 		var sections []core.Node
 
 		if openRows := client.openSourceRows(true); len(openRows) > 0 {
-			sections = append(sections, ui.FormSection{Title: "已打开与最近（点击切换）", Children: openRows})
+			sections = append(sections, ui.FormSection{Title: "已打开与最近", Children: openRows})
 		}
 
 		if roots := client.seriesRootRows(); len(roots) > 0 {
@@ -3038,15 +3058,7 @@ func (client *app) smbDialogBody() core.Node {
 				OnPress: func() {
 					values := client.form
 					client.form[3] = ""
-					client.connect(func(ctx context.Context) (source.Source, error) {
-						return source.Connect(ctx, source.SMBOptions{
-							Address:  values[0],
-							Share:    values[1],
-							User:     values[2],
-							Password: values[3],
-							Domain:   values[4],
-						})
-					})
+					client.connectSMB(values)
 				},
 			},
 		)...,

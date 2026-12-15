@@ -7,6 +7,7 @@ import (
 	"hash/maphash"
 	"image"
 	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/mcxen/AGP/src/source"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/project"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
@@ -627,6 +629,99 @@ func TestSegmentedTabsAlignment(t *testing.T) {
 	}
 	if cb := catTabs.Bounds(); cb.Size.Height > 36 || cb.Size.Width < 400 {
 		t.Fatalf("expected 插件分类筛选 to stretch cleanly without height distortion: %+v", cb)
+	}
+}
+
+func TestUIPolishFocusRolesAndNoLayoutShift(t *testing.T) {
+	var client *app
+	testApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		client = newApp(cx, filepath.Join(t.TempDir(), "library.json"))
+		return client.layout()
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Dark: false}), nsgotest.Size(1280, 800))
+
+	if btn := testApp.FindMounted("id:home-book-0"); btn == nil {
+		t.Fatal("missing home-book-0")
+	}
+	if !testApp.Exists("role:button 切换媒体源") {
+		t.Fatal("top source switcher pill should expose button role")
+	}
+
+	// Verify expanding a home book reserves 116pt preview height while loading (zero layout shift).
+	testApp.Post(func() {
+		client.expandedBook = client.homeBooks()[0].id
+		client.preview = bookPreview{busy: true}
+		client.bumpHome()
+	})
+	testApp.Settle()
+	preview := testApp.FindMounted("id:book-preview")
+	if preview == nil || preview.Bounds().Size.Height < 116 {
+		t.Fatalf("loading book preview should reserve full 116pt tile height, got %+v", preview)
+	}
+
+	testApp.Post(func() { client.show("sources") })
+	testApp.Settle()
+	for _, lbl := range []string{"本地文件夹", "本地短剧", "系统相册"} {
+		if !testApp.Exists("role:dialog >> role:button " + lbl) {
+			t.Fatalf("source quick tile %s missing button role", lbl)
+		}
+	}
+}
+
+func TestManifestIconsPlistAndPlatformIntegration(t *testing.T) {
+	cfg, err := project.Load(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("project.Load failed: %v", err)
+	}
+	if cfg.Icon.Apple == "" || cfg.Icon.PNG == "" || cfg.Icon.Windows == "" || cfg.Icon.Linux == "" || cfg.Icon.Android == nil {
+		t.Fatalf("expected all platform icons configured, got %+v", cfg.Icon)
+	}
+	if cfg.Icon.Android.Foreground == "" || cfg.Icon.Android.Background == "" || cfg.Icon.Android.Monochrome == "" {
+		t.Fatalf("expected adaptive android icon layers, got %+v", cfg.Icon.Android)
+	}
+	if cfg.LaunchScreen == nil || cfg.LaunchScreen.Background == "" || cfg.LaunchScreen.Dark.Background == "" {
+		t.Fatalf("expected light and dark launch_screen config, got %+v", cfg.LaunchScreen)
+	}
+	if cfg.IOSRequiresFullScreen() {
+		t.Fatal("expected apple.requires_full_screen=false for iPad multitasking")
+	}
+	if !cfg.Android.LoopbackCleartext || !cfg.Android.UsesCleartextTraffic {
+		t.Fatalf("expected android cleartext loopback+traffic flags enabled, got %+v", cfg.Android)
+	}
+	if _, ok := cfg.Apple.Info["NSAppTransportSecurity"]; !ok {
+		t.Fatal("expected NSAppTransportSecurity in apple.info")
+	}
+	if len(cfg.FileTypes) < 5 {
+		t.Fatalf("expected file_types declarations (including media, plugins, and folders), got %d", len(cfg.FileTypes))
+	}
+
+	var client *app
+	testApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		client = newApp(cx, filepath.Join(t.TempDir(), "library.json"))
+		return client.layout()
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), nsgotest.Size(1280, 800))
+
+	testApp.PermissionAnswers[core.PermissionLocalNetwork] = core.PermissionDenied
+	testApp.Post(func() {
+		client.connectSMB([5]string{"192.168.1.10", "share", "", "", ""})
+	})
+	testApp.Settle()
+	if !testApp.Exists("text:未授予本地网络权限") {
+		t.Fatal("expected local network denied toast when PermissionLocalNetwork is refused")
+	}
+
+	mediaDir := t.TempDir()
+	sampleImg := filepath.Join(mediaDir, "cover.png")
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sampleImg, pngBuf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testApp.DropFiles("id:home-book-0", sampleImg)
+	testApp.Settle()
+	if client.store == nil || client.store.Key() != localSourceKey(mediaDir) {
+		t.Fatalf("expected DropFiles to open parent directory %q, got %v", mediaDir, client.store)
 	}
 }
 

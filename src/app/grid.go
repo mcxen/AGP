@@ -224,8 +224,11 @@ func (client *app) masonryView(stageSize *core.Signal[core.Size], scrollRef *cor
 				},
 				Children: []core.Node{
 					core.View{
+						Role:  core.RoleButton,
+						Label: fmt.Sprintf("继续加载（剩余 %d 项）", remaining),
 						Style: core.Style{
-							Padding: core.Symmetric(8, 18),
+							Padding:      core.Symmetric(8, 18),
+							FocusVisible: ui.FocusRing(client.cx, 2),
 						},
 						StyleFunc: func() core.Style {
 							return client.frostedPillStyle(18)
@@ -234,7 +237,7 @@ func (client *app) masonryView(stageSize *core.Signal[core.Size], scrollRef *cor
 							client.gridLimit.Set(shown + gridPageStep)
 						},
 						Children: []core.Node{
-							ui.Text(fmt.Sprintf("继续加载（剩余 %d 项）", remaining), 13, ui.Medium, colors.Text),
+							core.Text{Content: fmt.Sprintf("继续加载（剩余 %d 项）", remaining), Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Text)},
 						},
 					},
 				},
@@ -368,6 +371,8 @@ func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 
 	// Top-left interactive favorite button directly on the waterfall card.
 	favBtn := core.View{
+		Role:  core.RoleButton,
+		Label: "收藏 " + cover.Name,
 		Style: core.Style{
 			Position:       core.Absolute,
 			Top:            core.Pt(8),
@@ -380,6 +385,7 @@ func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 			Background:     core.RGBA(0x070b12, .52),
 			Hover:          &core.Style{Background: core.RGBA(0x070b12, .72)},
 			Active:         &core.Style{Background: core.RGBA(0x070b12, .85)},
+			FocusVisible:   ui.FocusRing(client.cx, 1),
 			Transition:     core.Transition{Duration: 120 * time.Millisecond, Easing: core.EaseOut},
 		},
 		OnPress: func(core.PressEvent) {
@@ -455,11 +461,14 @@ func (client *app) masonryCard(rowIndex int, colWidth core.Points) core.Node {
 	children = append(children, caption)
 
 	return core.View{
+		Role:  core.RoleButton,
+		Label: cover.Name,
 		Style: core.Style{
 			Height:       core.Pt(cardH),
 			CornerRadius: 12,
 			BorderCurve:  core.BorderCurveContinuous,
 			Overflow:     core.Hidden,
+			FocusVisible: ui.FocusRing(client.cx, 1),
 			Transition:   core.Transition{Duration: 120 * time.Millisecond, Easing: core.EaseOut},
 		},
 		StyleFunc: func() core.Style {
