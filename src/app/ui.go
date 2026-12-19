@@ -238,18 +238,15 @@ func (client *app) headerMetrics() (headerH, topBarTop, trafficLeft, trafficRigh
 	return headerH, topBarTop, tb.Left, tb.Right
 }
 
-// feedStage renders the adaptive TikTok media canvas (9:16 vertical feed card,
-// 16:9 widescreen cinema canvas, or full-bleed mobile/immersive surface), gesture layer,
-// pure-icon action rail, minimal caption, N-line photo progress bars / hairline video scrubber.
-func (client *app) feedStage(cx *core.Scope, stageSize *core.Signal[core.Size]) core.Node {
+func (client *app) playerStage(cx *core.Scope, stageSize *core.Signal[core.Size]) core.Node {
 	onMobile := mobile.IsAvailable(cx)
 	cardSize := stageSize
 	if !onMobile {
 		cardSize = core.NewSignal(cx, core.Size{})
 	}
 
-	feedLayers := client.engine.surfaces(cardSize)
-	feedLayers = append(feedLayers, core.View{
+	layers := client.engine.surfaces(cardSize)
+	layers = append(layers, core.View{
 		TestID: "gesture",
 		Style:  layer(),
 		OnMouseMove: func(core.MouseEvent) {
@@ -293,15 +290,15 @@ func (client *app) feedStage(cx *core.Scope, stageSize *core.Signal[core.Size]) 
 	})
 
 	cardChildren := append(
-		feedLayers,
-		client.fadeScrim(false),
+		layers,
+		client.fadeScrim(),
 		client.pauseGlyph(),
 		client.subtitleOverlay(cx),
 		client.boostBanner(cx),
 		client.whisperBar(cx),
-		client.tiktokActionRail(cx),
+		client.playbackControls(cx),
 		client.tiktokCaptionOverlay(cx),
-		client.tiktokBottomBar(cx),
+		client.playbackProgress(cx),
 	)
 
 	if onMobile {
@@ -330,18 +327,18 @@ func (client *app) feedStage(cx *core.Scope, stageSize *core.Signal[core.Size]) 
 		StyleFunc: func() core.Style {
 			_ = client.listRev.Get()
 			_ = client.rowSig.Get()
-			focused := client.focus.Get()
+			fullStage := !client.feedMode.Get() || client.focus.Get()
 			if client.selected().ID == "" {
 				return core.Style{Visibility: core.VisibilityHidden, Width: core.Pt(0), Height: core.Pt(0)}
 			}
-			w, h, _ := feedCardRect(stageSize.Get(), client.engine.mediaAspect.Get(), focused)
+			w, h, _ := feedCardRect(stageSize.Get(), client.engine.mediaAspect.Get(), fullStage)
 			s := core.Style{
 				Width:      core.Pt(w),
 				Height:     core.Pt(h),
 				Background: core.RGB(0x0b0d12),
 				Overflow:   core.Hidden,
 			}
-			if !focused {
+			if !fullStage {
 				s.CornerRadius = 16
 				s.BorderCurve = core.BorderCurveContinuous
 				s.ShadowColor = core.RGBA(0x000000, .24)
@@ -361,7 +358,7 @@ func (client *app) feedStage(cx *core.Scope, stageSize *core.Signal[core.Size]) 
 				JustifyContent: core.JustifyCenter,
 				Gap:            14,
 			})
-			if !client.focus.Get() {
+			if client.feedMode.Get() && !client.focus.Get() {
 				s.Padding = core.Edges{Top: 46, Bottom: 16, Left: 16, Right: 16}
 			}
 			if client.gridMode.Get() {
@@ -387,7 +384,7 @@ func (client *app) desktopLayout() core.Node {
 	colors := ui.ColorsOf(client.cx)
 	stageSize := core.NewSignal(client.cx, core.Size{})
 
-	feedStage := client.feedStage(client.cx, stageSize)
+	playerStage := client.playerStage(client.cx, stageSize)
 	gridStage := core.Show{
 		When: client.gridMode.Get,
 		Then: func(*core.Scope) core.Node {
@@ -405,7 +402,7 @@ func (client *app) desktopLayout() core.Node {
 		},
 		Children: []core.Node{
 			client.backdrop(),
-			feedStage,
+			playerStage,
 			gridStage,
 			client.topBar(),
 			client.centerOverlay(),
@@ -454,8 +451,6 @@ func (client *app) desktopLayout() core.Node {
 	return root
 }
 
-// mobileLayout builds the native iOS / Android TikTok shell using ui.TabShell (UITabBar / M3 Bar)
-// and base.Nav + ui.NavPage (UINavigationBar / M3 Toolbar).
 func (client *app) mobileLayout() core.Node {
 	colors := ui.ColorsOf(client.cx)
 	stageSize := core.NewSignal(client.cx, core.Size{})
@@ -487,7 +482,7 @@ func (client *app) mobileLayout() core.Node {
 					},
 					Children: []core.Node{
 						client.backdrop(),
-						client.feedStage(tabCx, stageSize),
+						client.playerStage(tabCx, stageSize),
 						client.emptyState(tabCx, false),
 						client.mobileTopBar(tabCx),
 						client.centerOverlay(),
@@ -888,33 +883,33 @@ func (client *app) mobileTopBar(cx *core.Scope) core.Node {
 	}
 }
 
-func (client *app) fadeScrim(top bool) core.Node {
-	style := core.Style{
-		Position:   core.Absolute,
-		Left:       core.Pt(0),
-		Right:      core.Pt(0),
-		Height:     core.Pt(210),
-		Bottom:     core.Pt(0),
-		Transition: core.Transition{Duration: 200 * time.Millisecond, Easing: core.EaseOut},
-	}
-	angle := float32(180)
-	if top {
-		style.Height = core.Pt(80)
-		style.Top = core.Pt(0)
-		style.Bottom = core.Length{}
-		angle = 0
-	}
+func (client *app) playbackHUDVisible() bool {
+	_ = client.listRev.Get()
+	_ = client.rowSig.Get()
+	_ = client.colSig.Get()
+	item := client.selected()
+	return item.ID != "" && client.hudVisible.Get() && (!client.focus.Get() || (item.Kind == source.Video && !client.feedMode.Get()))
+}
+
+func (client *app) fadeScrim() core.Node {
 	return core.View{
 		PointerEvents: core.PointerEventsNone,
-		Style:         style,
+		Style: core.Style{
+			Position:   core.Absolute,
+			Left:       core.Pt(0),
+			Right:      core.Pt(0),
+			Height:     core.Pt(210),
+			Bottom:     core.Pt(0),
+			Transition: core.Transition{Duration: 200 * time.Millisecond, Easing: core.EaseOut},
+		},
 		StyleFunc: func() core.Style {
-			if client.focus.Get() || !client.hudVisible.Get() || client.selected().ID == "" {
+			if !client.playbackHUDVisible() {
 				return core.Style{Opacity: core.Alpha(0)}
 			}
 			return core.Style{
 				Opacity: core.Alpha(1),
 				Gradients: []core.Gradient{
-					core.LinearGradient(angle, core.RGBA(0x000000, 0), core.RGBA(0x000000, .18), core.RGBA(0x000000, .64)),
+					core.LinearGradient(180, core.RGBA(0x000000, 0), core.RGBA(0x000000, .18), core.RGBA(0x000000, .64)),
 				},
 			}
 		},
@@ -1248,7 +1243,7 @@ func (client *app) pauseGlyph() core.Node {
 			_ = client.listRev.Get()
 			_ = client.rowSig.Get()
 			item := client.selected()
-			if item.ID == "" || item.Kind != source.Video || client.engine.loading.Get() {
+			if !client.feedMode.Get() || item.ID == "" || item.Kind != source.Video || client.engine.loading.Get() {
 				return false
 			}
 			buf := client.engine.shown()
@@ -1261,13 +1256,12 @@ func (client *app) pauseGlyph() core.Node {
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{
-							Width:           core.Pt(56),
-							Height:          core.Pt(56),
-							CornerRadius:    28,
-							AlignItems:      core.AlignCenter,
-							JustifyContent:  core.JustifyCenter,
-							Background:      core.RGBA(0x000000, .42),
-							BackdropFilters: []core.Filter{core.Blur(10)},
+							Width:          core.Pt(56),
+							Height:         core.Pt(56),
+							CornerRadius:   28,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							Background:     core.RGBA(0x000000, .42),
 						},
 						Children: []core.Node{glyph(lucide.Play(), 24, white)},
 					},
@@ -1327,14 +1321,11 @@ func (client *app) mobileLandscapeRotateBtn(stageSize *core.Signal[core.Size]) c
 	}
 }
 
-// tiktokActionRail renders the pure icon-only floating action rail (ZERO text labels below icons).
-// In portrait/mobile it sits vertically on the right edge; in desktop 16:9 landscape it folds cleanly
-// into a horizontal bottom-right row above the progress line so the widescreen frame stays unobstructed.
-func (client *app) tiktokActionRail(cx *core.Scope) core.Node {
+func (client *app) playbackControls(cx *core.Scope) core.Node {
 	onMobile := mobile.IsAvailable(cx)
 	white := core.RGB(0xffffff)
 
-	actionBtn := func(tip string, size core.Points, active func() bool, accentTint func() core.Color, content func() core.Node, press func()) core.Node {
+	actionBtn := func(tip string, size core.Points, active bool, content core.Node, press func()) core.Node {
 		circle := core.View{
 			Role:  core.RoleButton,
 			Label: tip,
@@ -1346,21 +1337,12 @@ func (client *app) tiktokActionRail(cx *core.Scope) core.Node {
 				FocusVisible:   ui.FocusRing(client.cx, 1),
 			},
 			StyleFunc: func() core.Style {
-				isOn := active != nil && active()
-				c := roseColor(client.cx)
-				if accentTint != nil {
-					c = accentTint()
-				}
-				return mediaPlateStyle(size/2, isOn, c)
+				return mediaPlateStyle(size/2, active, roseColor(cx))
 			},
 			OnMouseEnter: func(core.MouseEvent) { client.setHUDHover(true) },
 			OnMouseLeave: func(core.MouseEvent) { client.setHUDHover(false) },
 			OnPress:      func(core.PressEvent) { press() },
-			Children: []core.Node{
-				core.Dynamic(func(*core.Scope) core.Node {
-					return content()
-				}),
-			},
+			Children:     []core.Node{content},
 		}
 		if tip == "" || onMobile {
 			return circle
@@ -1369,15 +1351,12 @@ func (client *app) tiktokActionRail(cx *core.Scope) core.Node {
 	}
 
 	return core.Show{
-		When: func() bool {
-			_ = client.listRev.Get()
-			_ = client.rowSig.Get()
-			return client.selected().ID != "" && !client.focus.Get() && client.hudVisible.Get()
-		},
+		When: client.playbackHUDVisible,
 		Then: func(*core.Scope) core.Node {
 			return core.Dynamic(func(*core.Scope) core.Node {
 				_ = client.listRev.Get()
 				_ = client.rowSig.Get()
+				_ = client.colSig.Get()
 				_ = client.favRev.Get()
 				item := client.selected()
 				if item.ID == "" {
@@ -1386,100 +1365,83 @@ func (client *app) tiktokActionRail(cx *core.Scope) core.Node {
 				eng := client.engine
 				isVideo := item.Kind == source.Video
 				liked := client.prefs.Favorites[client.key(item)]
-				desktopLand := !onMobile && eng.isLandscape()
+				feed := client.feedMode.Get()
+				desktopLand := feed && !onMobile && eng.isLandscape()
 
 				btnSize := core.Points(38)
 				iconSize := core.Points(17)
 				if desktopLand {
 					btnSize = 34
 					iconSize = 15
-				} else if onMobile {
+				} else if onMobile && (feed || cx.Env().Window().Width >= 375) {
 					btnSize = 40
 					iconSize = 18
+				} else if onMobile {
+					btnSize = 34
+				}
+
+				var items []core.Node
+				button := func(label string, icon func() *core.SVG, active bool, press func()) {
+					items = append(items, actionBtn(label, btnSize, active, glyph(icon(), iconSize, white), press))
+				}
+				if !feed {
+					if previous := client.pos.neighbor(client.groups, -1); previous != client.pos {
+						button("上一项", lucide.SkipBack, false, func() { client.moveTo(previous) })
+					}
+					if isVideo {
+						label, icon := "暂停", lucide.Pause
+						if current := eng.shown(); current != nil && current.key == eng.target && current.video.ended() {
+							label, icon = "重播", lucide.RotateCcw
+						} else if eng.paused.Get() {
+							label, icon = "播放", lucide.Play
+						}
+						button(label, icon, false, func() { client.command("space") })
+					}
+					if next := client.pos.neighbor(client.groups, 1); next != client.pos {
+						button("下一项", lucide.SkipForward, false, func() { client.moveTo(next) })
+					}
+					items = append(items, box(fill))
 				}
 
 				likeTip := "收藏  L"
 				if liked {
 					likeTip = "取消收藏  L"
 				}
-				fitTip := "完整画面 · 点击充满画布  C"
+				button(likeTip, lucide.Heart, liked, client.favorite)
 				if eng.fitCover.Get() {
-					fitTip = "已充满画布 · 点击恢复完整画面  C"
-				}
-
-				items := []core.Node{
-					actionBtn(likeTip, btnSize,
-						func() bool { return liked },
-						func() core.Color { return roseColor(client.cx) },
-						func() core.Node { return glyph(lucide.Heart(), iconSize, white) },
-						client.favorite,
-					),
-					actionBtn(fitTip, btnSize,
-						eng.fitCover.Get,
-						func() core.Color { return core.RGBA(0xffffff, .26) },
-						func() core.Node {
-							if eng.fitCover.Get() {
-								return glyph(lucide.Crop(), iconSize-1, white)
-							}
-							return glyph(lucide.Scan(), iconSize-1, white)
-						},
-						client.toggleFit,
-					),
+					button("已充满画布 · 点击恢复完整画面  C", lucide.Crop, true, client.toggleFit)
+				} else {
+					button("完整画面 · 点击充满画布  C", lucide.Scan, false, client.toggleFit)
 				}
 
 				if isVideo {
-					loopTip := "顺序连播 · 点击切单条循环  R"
-					if eng.loop.Get() {
-						loopTip = "单条循环中 · 点击切顺序连播  R"
-					}
-					muteTip := "静音  M"
+					speed := fmt.Sprintf("%g×", eng.rate.Get())
+					items = append(items, actionBtn("倍速 "+speed+" · 点击切换  V", btnSize, eng.rate.Get() != 1, core.Text{
+						Content: speed,
+						Style:   core.Style{FontSize: 11, FontWeight: ui.Bold, Color: white, FontVariant: core.FontTabularNums},
+					}, func() { client.command("v") }))
 					if eng.muted.Get() || eng.volume.Get() == 0 {
-						muteTip = "已静音 · 点击恢复声音  M"
+						button("已静音 · 点击恢复声音  M", lucide.VolumeX, true, func() { client.command("m") })
+					} else {
+						button("静音  M", lucide.Volume2, false, func() { client.command("m") })
 					}
-					speedTip := fmt.Sprintf("倍速 %.2g× · 点击切换  V（长按画面临时 2×）", eng.rate.Get())
-					items = append(items,
-						actionBtn(loopTip, btnSize,
-							eng.loop.Get,
-							func() core.Color { return core.RGBA(0xffffff, .26) },
-							func() core.Node {
-								if eng.loop.Get() {
-									return glyph(lucide.Repeat1(), iconSize-1, white)
-								}
-								return glyph(lucide.Repeat(), iconSize-1, white)
-							},
-							func() { client.command("r") },
-						),
-						actionBtn(speedTip, btnSize,
-							func() bool { return eng.rate.Get() != 1.0 },
-							func() core.Color { return core.RGBA(0xffffff, .26) },
-							func() core.Node {
-								return core.Text{
-									Content: fmt.Sprintf("%.2g×", eng.rate.Get()),
-									Style:   core.Style{FontSize: 11.5, FontWeight: ui.Bold, Color: white, FontVariant: core.FontTabularNums},
-								}
-							},
-							func() { client.command("v") },
-						),
-						actionBtn(muteTip, btnSize,
-							eng.muted.Get,
-							func() core.Color { return roseColor(client.cx) },
-							func() core.Node {
-								if eng.muted.Get() || eng.volume.Get() == 0 {
-									return glyph(lucide.VolumeX(), iconSize-1, white)
-								}
-								return glyph(lucide.Volume2(), iconSize-1, white)
-							},
-							func() { client.command("m") },
-						),
-					)
 				}
-
-				items = append(items, actionBtn("播放、字幕与画质设置  S", btnSize, nil, nil, func() core.Node {
-					return glyph(lucide.Ellipsis(), iconSize, white)
-				}, func() { client.show("sort") }))
+				button("播放、字幕与画质设置  S", lucide.Ellipsis, false, func() { client.show("sort") })
 
 				return core.View{
+					TestID:        "playback-controls",
+					PointerEvents: core.PointerEventsBoxNone,
 					StyleFunc: func() core.Style {
+						if !feed {
+							bottom := core.Points(34)
+							if onMobile {
+								bottom += mobileBottomClearance(cx)
+							}
+							return core.Style{
+								Position: core.Absolute, Left: core.Pt(12), Right: core.Pt(12), Bottom: core.Pt(bottom),
+								Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3,
+							}
+						}
 						if desktopLand {
 							return core.Style{
 								Position:   core.Absolute,
@@ -1540,7 +1502,7 @@ func (client *app) tiktokFeedSteppers() core.Node {
 	return core.Show{
 		When: func() bool {
 			_ = client.listRev.Get()
-			return len(client.groups) > 1 && !client.focus.Get() && client.hudVisible.Get()
+			return client.feedMode.Get() && len(client.groups) > 1 && !client.focus.Get() && client.hudVisible.Get()
 		},
 		Then: func(*core.Scope) core.Node {
 			return core.View{
@@ -1565,9 +1527,7 @@ func (client *app) tiktokCaptionOverlay(cx *core.Scope) core.Node {
 
 	return core.Show{
 		When: func() bool {
-			_ = client.listRev.Get()
-			_ = client.rowSig.Get()
-			return client.selected().ID != "" && !client.focus.Get() && client.hudVisible.Get()
+			return client.feedMode.Get() && client.playbackHUDVisible()
 		},
 		Then: func(*core.Scope) core.Node {
 			return core.View{
@@ -1638,27 +1598,16 @@ func (client *app) tiktokCaptionOverlay(cx *core.Scope) core.Node {
 	}
 }
 
-// tiktokBottomBar renders:
-// - For multi-image photo sets: N equal-width horizontal progress lines (N photos = N bars), clickable to jump.
-// - For videos: a single ultra-thin edge progress line with click/drag seek (time pill shown only while dragging).
-func (client *app) tiktokBottomBar(cx *core.Scope) core.Node {
+func (client *app) playbackProgress(cx *core.Scope) core.Node {
 	onMobile := mobile.IsAvailable(cx)
 	white := core.RGB(0xffffff)
 
 	return core.Show{
 		When: func() bool {
-			_ = client.listRev.Get()
-			_ = client.rowSig.Get()
-			item := client.selected()
-			if item.ID == "" || client.focus.Get() {
+			if !client.playbackHUDVisible() {
 				return false
 			}
-			// Always show segmented horizontal bars on multi-item groups; show video scrubber when HUD visible.
-			row := client.rowSig.Get()
-			if row >= 0 && row < len(client.groups) && len(client.groups[row]) > 1 {
-				return true
-			}
-			return item.Kind == source.Video && client.hudVisible.Get()
+			return client.selected().Kind == source.Video || len(client.groups[client.pos.Row]) > 1
 		},
 		Then: func(*core.Scope) core.Node {
 			return core.View{
@@ -1689,7 +1638,8 @@ func (client *app) tiktokBottomBar(cx *core.Scope) core.Node {
 
 						// Build N horizontal progress lines whenever the group has >1 item (photo sets or MoeJS media groups).
 						var groupBars core.Node
-						if row >= 0 && row < len(client.groups) && len(client.groups[row]) > 1 {
+						feed := client.feedMode.Get()
+						if (item.Kind == source.Image || feed) && row >= 0 && row < len(client.groups) && len(client.groups[row]) > 1 {
 							batch := client.groups[row]
 							total := len(batch)
 							const maxBars = 24
@@ -1754,9 +1704,6 @@ func (client *app) tiktokBottomBar(cx *core.Scope) core.Node {
 						if item.Kind != source.Video {
 							return groupBars
 						}
-						if !client.hudVisible.Get() {
-							return groupBars
-						}
 						eng := client.engine
 						buf := eng.shown()
 						if buf == nil || buf.key != eng.target || buf.kind != source.Video {
@@ -1785,6 +1732,19 @@ func (client *app) tiktokBottomBar(cx *core.Scope) core.Node {
 							media.seek(time.Duration(ratio*dur*float64(time.Second)), exact)
 						}
 
+						timeText := core.Text{
+							TestID:   "playback-time",
+							MaxLines: 1,
+							Style: core.Style{
+								FontSize: 12, FontWeight: ui.Semibold, Color: white, FontVariant: core.FontTabularNums,
+							},
+							ContentFunc: func() string {
+								if media.duration() <= 0 {
+									return stamp(media.position())
+								}
+								return stamp(media.position()) + " / " + stamp(media.duration())
+							},
+						}
 						timeToast := core.Show{
 							When: func() bool { return scrubbing.Get() || hovering.Get() },
 							Then: func(*core.Scope) core.Node {
@@ -1795,20 +1755,7 @@ func (client *app) tiktokBottomBar(cx *core.Scope) core.Node {
 										core.View{
 											Style:     core.Style{Padding: core.Symmetric(3, 10)},
 											StyleFunc: func() core.Style { return mediaPlateStyle(12, false, 0) },
-											Children: []core.Node{
-												core.Text{
-													MaxLines: 1,
-													Style: core.Style{
-														FontSize:    12,
-														FontWeight:  ui.Semibold,
-														Color:       white,
-														FontVariant: core.FontTabularNums,
-													},
-													ContentFunc: func() string {
-														return stamp(media.position()) + " / " + stamp(media.duration())
-													},
-												},
-											},
+											Children:  []core.Node{timeText},
 										},
 									},
 								}
@@ -1877,6 +1824,14 @@ func (client *app) tiktokBottomBar(cx *core.Scope) core.Node {
 							},
 						}
 
+						if !feed {
+							scrubber.Style.FlexGrow = 1
+							scrubber.Style.JustifyContent = core.JustifyCenter
+							return core.View{
+								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
+								Children: []core.Node{timeText, scrubber},
+							}
+						}
 						if groupBars != nil {
 							return core.View{Style: core.Style{Gap: 2}, Children: []core.Node{scrubber, groupBars, timeToast}}
 						}
@@ -1944,7 +1899,7 @@ func (client *app) subtitleOverlay(cx *core.Scope) core.Node {
 			if onMobile {
 				bottom = mobileBottomClearance(cx) + 20
 			}
-			if client.hudVisible.Get() && !client.focus.Get() {
+			if client.playbackHUDVisible() {
 				bottom += 62
 			}
 			return core.Style{
@@ -1997,7 +1952,7 @@ func (client *app) whisperBar(cx *core.Scope) core.Node {
 			_ = client.listRev.Get()
 			_ = client.rowSig.Get()
 			item := client.selected()
-			return item.Kind == source.Video && !client.hudVisible.Get() && !client.focus.Get()
+			return client.feedMode.Get() && item.Kind == source.Video && !client.hudVisible.Get() && !client.focus.Get()
 		},
 		Then: func(*core.Scope) core.Node {
 			return core.View{
@@ -2742,6 +2697,16 @@ func (client *app) playbackSettings() core.Node {
 				},
 			},
 			ui.FormRow{
+				Title:  "刷播模式",
+				Detail: "上下滑动或滚轮切换，双击中间收藏",
+				Control: ui.Switch{
+					TestID:   "settings-feed-mode",
+					Label:    "刷播模式",
+					Checked:  client.feedMode.Get,
+					OnChange: client.setFeedMode,
+				},
+			},
+			ui.FormRow{
 				Title: "单条循环播放",
 				Control: ui.Switch{
 					Label:   "单条循环播放",
@@ -2849,6 +2814,8 @@ func (client *app) playbackSettings() core.Node {
 		)
 		sections = append(sections, ui.FormSection{Title: "音轨与字幕", Children: trackRows})
 	}
+
+	sections = append(sections, client.updateSettingsSection())
 
 	return core.View{TestID: "settings-playback", Style: core.Style{Gap: 18}, Children: sections}
 }
@@ -3208,11 +3175,13 @@ func (client *app) dramaDialogBody() core.Node {
 func (client *app) helpDialogBody() core.Node {
 	colors := ui.ColorsOf(client.cx)
 	shortcuts := [][2]string{
-		{"↑ / ↓ / 滚轮 / 上下滑", "切换视频与图片组"},
-		{"← / → / 左右滑", "图片组内左右翻页"},
+		{"↑ / ↓", "切换视频与图片组"},
+		{"← / →", "视频进退 5 秒，图片组内翻页"},
+		{"刷播模式", "滚轮或上下滑切组，左右键在组内切换"},
 		{"空格 / 单击", "播放或暂停（静置自动隐藏控制条）"},
 		{"长按画面", "临时 2× 倍速快进，松手恢复"},
-		{"双击左/中/右", "快退 5s / 点赞收藏 / 快进 5s"},
+		{"双击左 / 右", "快退 / 快进 5 秒"},
+		{"L", "收藏或取消收藏，刷播时也可双击中间"},
 		{"双指捏合 / C", "切换充满画布 / 完整画面"},
 		{"J / K  与  , / .", "进退 5 秒  /  逐帧步进"},
 		{"M / V / R", "静音 / 倍速记忆 / 循环或连播"},

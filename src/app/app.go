@@ -76,7 +76,13 @@ type app struct {
 	hudSig          *core.Signal[hudBadge]
 	hudVisible      *core.Signal[bool]
 	autoHide        *core.Signal[bool]
+	feedMode        *core.Signal[bool]
 	seriesAutoNext  *core.Signal[bool]
+	autoCheckUpdates *core.Signal[bool]
+	updateChecking   *core.Signal[bool]
+	updateLatest     *core.Signal[string]
+	updateLastCheck  *core.Signal[time.Time]
+	updateError      *core.Signal[string]
 	boostSig        *core.Signal[float64]
 	sleepText       *core.Signal[string]
 	gridMode        *core.Signal[bool]
@@ -283,7 +289,13 @@ func newApp(cx *core.Scope, config string) *app {
 		hudSig:              core.NewSignal(cx, hudBadge{}),
 		hudVisible:          core.NewSignal(cx, true),
 		autoHide:            core.NewSignal(cx, prefs.autoHideEnabled()),
+		feedMode:            core.NewSignal(cx, prefs.FeedMode),
 		seriesAutoNext:      core.NewSignal(cx, prefs.seriesAutoNextEnabled()),
+		autoCheckUpdates:    core.NewSignal(cx, prefs.autoCheckUpdatesEnabled()),
+		updateChecking:      core.NewSignal(cx, false),
+		updateLatest:        core.NewSignal(cx, ""),
+		updateLastCheck:     core.NewSignal(cx, time.Time{}),
+		updateError:         core.NewSignal(cx, ""),
 		boostSig:            core.NewSignal(cx, 0.0),
 		sleepText:           core.NewSignal(cx, ""),
 		gridMode:            core.NewSignal(cx, false),
@@ -347,6 +359,10 @@ func newApp(cx *core.Scope, config string) *app {
 
 	client.bind()
 	client.installMenus()
+	if prefs.UpdateLastCheck > 0 {
+		client.updateLastCheck.Set(time.Unix(prefs.UpdateLastCheck, 0))
+	}
+	client.startIOSUpdateScheduler()
 	cx.OnOpenFiles(func(paths []string) {
 		for _, item := range paths {
 			if strings.TrimSpace(item) != "" {
@@ -1239,6 +1255,23 @@ func (client *app) wakeHUD() {
 	client.scheduleHideHUD()
 }
 
+func (client *app) setFeedMode(on bool) {
+	if client.feedMode.GetUntracked() == on {
+		return
+	}
+	client.feedMode.Set(on)
+	client.prefs.FeedMode = on
+	client.persist()
+	client.wheelX, client.wheelY, client.wheelClaim = 0, 0, false
+	client.hudHovering = false
+	client.wakeHUD()
+	if !on {
+		client.engine.dropInactiveVideos()
+	} else if current := client.engine.shownUntracked(); current != nil && current.key == client.engine.target {
+		client.preloadNeighbors()
+	}
+}
+
 func (client *app) setGridMode(on bool) {
 	if mobile.IsAvailable(client.cx) {
 		if on {
@@ -1365,7 +1398,9 @@ func (client *app) handleStagePress(event core.PressEvent, stageWidth core.Point
 				return
 			}
 		}
-		client.favorite()
+		if client.feedMode.GetUntracked() {
+			client.favorite()
+		}
 		return
 	}
 	client.command("space")
@@ -1373,7 +1408,7 @@ func (client *app) handleStagePress(event core.PressEvent, stageWidth core.Point
 
 func (client *app) seekBy(delta time.Duration) {
 	current := client.engine.shownUntracked()
-	if current == nil || current.kind != source.Video {
+	if current == nil || current.key != client.engine.target || current.kind != source.Video || current.video.duration() <= 0 {
 		return
 	}
 	target := max(0, min(current.video.duration(), current.video.position()+delta))
@@ -1574,6 +1609,9 @@ func (client *app) presented() {
 		return
 	}
 	client.playing = item
+	if !client.feedMode.GetUntracked() {
+		client.engine.dropInactiveVideos()
+	}
 	if client.store != nil && strings.HasPrefix(client.store.Key(), "local:") {
 		client.updateBookCover(client.store.Key(), localCover(item))
 	}
@@ -1603,29 +1641,31 @@ func (client *app) presented() {
 	client.recordProgress(item)
 	serial := client.engine.serial
 	after(client.cx, 80*time.Millisecond, func() {
-		if serial != client.engine.serial {
-			return
+		if serial == client.engine.serial {
+			client.preloadNeighbors()
 		}
-		// Keep both sides of the browsing context warm in the LRU-backed ring slots.
-		previous := client.pos.neighbor(client.groups, -1)
-		next := client.pos.neighbor(client.groups, 1)
-		previousItem := previous.item(client.groups)
-		nextItem := next.item(client.groups)
-		if previousItem.Lazy && previousItem.Group != "" {
-			client.ensureGroupExpanded(previous.Row)
-		}
-		if nextItem.Lazy && nextItem.Group != "" {
-			client.ensureGroupExpanded(next.Row)
-		}
-		var previousKey, nextKey string
-		if previousItem.ID != "" {
-			previousKey = client.playbackKey(previousItem)
-		}
-		if nextItem.ID != "" {
-			nextKey = client.playbackKey(nextItem)
-		}
-		client.engine.preloadContext(previousKey, previousItem, nextKey, nextItem)
 	})
+}
+
+func (client *app) preloadNeighbors() {
+	feed := client.feedMode.GetUntracked()
+	if client.gridMode.GetUntracked() || (!feed && client.selected().Kind != source.Image) {
+		return
+	}
+	neighbor := func(direction int) (string, source.Item) {
+		pos := client.pos.neighbor(client.groups, direction)
+		item := pos.item(client.groups)
+		if pos == client.pos || item.ID == "" || (!feed && (item.Kind != source.Image || item.Lazy)) {
+			return "", source.Item{}
+		}
+		if item.Lazy && item.Group != "" {
+			client.ensureGroupExpanded(pos.Row)
+		}
+		return client.playbackKey(item), item
+	}
+	previousKey, previous := neighbor(-1)
+	nextKey, next := neighbor(1)
+	client.engine.preloadContext(previousKey, previous, nextKey, next)
 }
 
 func (client *app) advancePlayback() {
@@ -1635,7 +1675,13 @@ func (client *app) advancePlayback() {
 		client.flashHUD(lucide.Pause(), "已关闭自动连播", hudMuted)
 		return
 	}
-	client.moveTo(client.pos.neighbor(client.groups, 1))
+	next := client.pos.neighbor(client.groups, 1)
+	if next == client.pos {
+		client.engine.paused.Set(true)
+		client.wakeHUD()
+		return
+	}
+	client.moveTo(next)
 }
 
 func (client *app) move(row, column int) {
@@ -1852,18 +1898,23 @@ func (client *app) command(key string) {
 	case "up", "pageup":
 		client.move(-1, 0)
 		return
-	case "left":
-		client.move(0, -1)
-		return
-	case "right":
-		client.move(0, 1)
+	case "left", "right":
+		direction := 1
+		if key == "left" {
+			direction = -1
+		}
+		if !client.feedMode.GetUntracked() && client.selected().Kind == source.Video {
+			client.seekBy(time.Duration(direction) * 5 * time.Second)
+		} else {
+			client.move(0, direction)
+		}
 		return
 	case "space":
 		if client.selected().Kind == source.Image {
 			client.focus.Set(!client.focus.GetUntracked())
 			return
 		}
-		if current := eng.shownUntracked(); current != nil && current.video.ended() {
+		if current := eng.shownUntracked(); current != nil && current.key == eng.target && current.video.ended() {
 			eng.paused.Set(false)
 			current.video.seek(0, false)
 			eng.apply()
@@ -1983,8 +2034,10 @@ func (client *app) swipe(dx, dy float64) {
 		return
 	}
 	if math.Abs(dx) > math.Abs(dy) {
-		client.move(0, int(math.Copysign(1, -dx)))
-	} else {
+		if client.feedMode.GetUntracked() || client.selected().Kind == source.Image {
+			client.move(0, int(math.Copysign(1, -dx)))
+		}
+	} else if client.feedMode.GetUntracked() {
 		client.move(int(math.Copysign(1, -dy)), 0)
 	}
 }

@@ -198,6 +198,15 @@ func (eng *engine) clear() {
 	}
 }
 
+func (eng *engine) dropInactiveVideos() {
+	for index := range eng.slots {
+		buffer := &eng.slots[index]
+		if index != eng.active.GetUntracked() && buffer.kind == source.Video && buffer.key != eng.target {
+			buffer.stop()
+		}
+	}
+}
+
 func (eng *engine) pickSlot(protectKeys ...string) int {
 	active := eng.active.GetUntracked()
 	// First prefer an empty non-active slot.
@@ -461,7 +470,7 @@ func (eng *engine) load(key string, item source.Item, protectKeys ...string) {
 		}
 		eng.cx.RequestAnimationFrame(wait)
 	}
-	eng.cx.RequestAnimationFrame(wait)
+	eng.cx.Run(func() { eng.cx.RequestAnimationFrame(wait) })
 }
 
 func (eng *engine) present(index int) {

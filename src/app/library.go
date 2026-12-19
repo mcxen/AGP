@@ -80,6 +80,7 @@ type preferences struct {
 	AutoHide        *bool
 	Enhance         int
 	FitCover        bool
+	FeedMode        bool `json:"feed_mode,omitempty"`
 	GridMode        bool
 	HideLibrary     bool
 	HideQueue       bool
@@ -88,11 +89,20 @@ type preferences struct {
 	HomePins        []HomePin                    `json:"home_pins,omitempty"`
 	PluginParams    map[string]map[string]string `json:"plugin_params,omitempty"`
 	MarketSources   []plugin.MarketSource        `json:"market_sources,omitempty"`
-	ActiveMarket    string                       `json:"active_market,omitempty"`
-	MCP             mcpSettings                  `json:"mcp,omitempty"`
+	ActiveMarket     string                       `json:"active_market,omitempty"`
+	MCP              mcpSettings                  `json:"mcp,omitempty"`
+	AutoCheckUpdates *bool                        `json:"auto_check_updates,omitempty"`
+	UpdateLastCheck  int64                        `json:"update_last_check,omitempty"`
 }
 
 func boolPtr(v bool) *bool { return &v }
+
+func (prefs preferences) autoCheckUpdatesEnabled() bool {
+	if prefs.AutoCheckUpdates == nil {
+		return true
+	}
+	return *prefs.AutoCheckUpdates
+}
 
 func (prefs preferences) loopEnabled() bool {
 	if prefs.Loop == nil {

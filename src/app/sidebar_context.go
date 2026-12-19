@@ -73,14 +73,16 @@ func (client *app) sidebarSourceContext(profile SourceProfile, expanded bool) co
 		actions = append(actions, sidebarAction(client.cx, "剧集书架", lucide.Clapperboard, client.shelf != nil, expanded, client.localMode))
 	}
 	if profile.Capabilities.PlayFeed {
-		actions = append(actions, sidebarAction(client.cx, "推荐刷播  G", lucide.Play, !client.gridMode.GetUntracked() && client.filterSig.GetUntracked() == "", expanded, func() {
+		actions = append(actions, sidebarAction(client.cx, "播放  G", lucide.Play, !client.gridMode.Get() && client.filterSig.Get() == "", expanded, func() {
 			client.filterSig.Set("")
+			client.refreshQueue()
 			client.setGridMode(false)
 		}))
 	}
 	if profile.Capabilities.MasonryGrid {
-		actions = append(actions, sidebarAction(client.cx, "瀑布流探索  G", lucide.LayoutGrid, client.gridMode.GetUntracked(), expanded, func() {
+		actions = append(actions, sidebarAction(client.cx, "瀑布流探索  G", lucide.LayoutGrid, client.gridMode.Get(), expanded, func() {
 			client.filterSig.Set("")
+			client.refreshQueue()
 			client.setGridMode(true)
 		}))
 	}

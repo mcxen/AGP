@@ -44,6 +44,134 @@ func navigationImage(test *testing.T) []byte {
 	return data.Bytes()
 }
 
+func TestPlayerControlsAndFeedMode(test *testing.T) {
+	for _, size := range []struct {
+		name          string
+		width, height core.Points
+		phone         bool
+	}{
+		{"desktop", 1320, 840, false},
+		{"compact", 900, 760, false},
+		{"phone", 375, 667, true},
+	} {
+		test.Run(size.name, func(test *testing.T) {
+			env := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}
+			if size.phone {
+				env = iosPhoneEnv(20, 0)
+			}
+			config := filepath.Join(test.TempDir(), "library.json")
+			data := navigationImage(test)
+			read := func(context.Context) ([]byte, error) { return data, nil }
+			var client *app
+			window := nsgotest.Start(test, func(scope *core.Scope) core.Node {
+				client = newApp(scope, config)
+				client.store = &source.Collection{ID: "test", Name: "Test"}
+				client.groups = []group{
+					{{ID: "before", Kind: source.Image, Read: read}},
+					{{ID: "movie", Kind: source.Video}, {ID: "after", Kind: source.Image, Read: read}},
+					{{ID: "last", Kind: source.Image, Read: read}},
+					{{ID: "end", Kind: source.Image, Read: read}},
+				}
+				client.pos = cursor{Row: 1}
+				client.rowSig.Set(1)
+				client.playing = client.selected()
+				eng := client.engine
+				eng.target = client.playbackKey(client.playing)
+				eng.slots[0].key, eng.slots[0].kind = eng.target, source.Video
+				eng.active.Set(0)
+				eng.paused.Set(true)
+				return client.layout()
+			}, nsgotest.Environment(env), nsgotest.Size(size.width, size.height))
+			window.Settle()
+			if client.feedMode.GetUntracked() || window.Exists("role:button 下一条  ↓") || window.Exists("text:@Test") {
+				test.Fatal("feed controls visible by default")
+			}
+			controls := window.FindMounted("id:playback-controls")
+			progress := window.FindMounted("id:video-scrubber")
+			if controls == nil || progress == nil || !window.Exists("id:playback-time") || !window.Exists("role:button 播放") {
+				test.Fatal("missing video transport or progress")
+			}
+			assertInsideX(test, "playback controls", controls.Bounds(), size.width)
+			if bounds := controls.Bounds(); bounds.Origin.Y+bounds.Size.Height > progress.Bounds().Origin.Y || progress.Bounds().Size.Width < 80 {
+				test.Fatalf("controls overlap progress or track too short: %+v %+v", bounds, progress.Bounds())
+			}
+			if size.phone {
+				if bounds := progress.Bounds(); bounds.Origin.Y+bounds.Size.Height > window.FindMounted("tab-bar").Bounds().Origin.Y+0.5 {
+					test.Fatal("progress overlaps mobile tabs")
+				}
+			}
+			window.Pan("id:gesture", core.Point{Y: -80})
+			window.Wheel("id:gesture", core.Point{Y: -60}, core.Modifiers{})
+			window.Pan("id:gesture", core.Point{X: -80})
+			window.Post(func() {
+				client.command("right")
+				client.preloadNeighbors()
+			})
+			window.Settle()
+			eng := client.engine
+			if eng.serial != 0 || eng.slots[1].key != "" || eng.slots[2].key != "" {
+				test.Fatal("player switched media or preloaded next to a playing video")
+			}
+			window.Post(func() { client.show("sort") })
+			window.Settle()
+			window.Press("id:settings-feed-mode")
+			window.Post(func() {
+				client.show("")
+				client.mobileTab.Set(0)
+			})
+			window.Advance(500 * time.Millisecond)
+			if !readPreferences(config).FeedMode || !window.Exists("text:@Test") || window.Exists("id:playback-time") {
+				test.Fatal("feed setting was not applied and persisted")
+			}
+			if eng.slots[1].key == "" || eng.slots[2].key == "" {
+				test.Fatal("feed did not warm both neighbors")
+			}
+			window.Post(func() { client.setFeedMode(false) })
+			window.Settle()
+			if eng.serial != 0 || eng.shownUntracked() != &eng.slots[0] || !eng.paused.GetUntracked() || !window.Exists("id:playback-time") {
+				test.Fatal("switching modes changed playback or failed to restore controls")
+			}
+			window.Press("role:button 下一项")
+			window.WaitUntil(3*time.Second, func() bool { return client.playing.ID == "after" })
+			window.Press("role:button 下一项")
+			window.WaitUntil(3*time.Second, func() bool { return client.playing.ID == "last" })
+			window.Post(func() { client.setFeedMode(true) })
+			window.Settle()
+			window.Pan("id:gesture", core.Point{Y: -80})
+			window.WaitUntil(3*time.Second, func() bool { return client.playing.ID == "end" })
+		})
+	}
+}
+
+func TestVideoLoadSurvivesTransportRebuild(test *testing.T) {
+	client, window := navigationApp(test, false)
+	data := navigationImage(test)
+	missing := filepath.Join(test.TempDir(), "missing.mp4")
+	store := &source.Collection{ID: "mixed", Name: "Mixed", Entries: map[string][]source.Item{
+		".": {
+			{ID: "photo", Name: "1.png", Kind: source.Image, Read: func(context.Context) ([]byte, error) { return data, nil }},
+			{ID: "movie", Name: "2.mp4", Kind: source.Video, URI: missing},
+		},
+	}}
+	var failure error
+	window.Post(func() {
+		client.engine.onFail = func(err error) { failure = err }
+		client.add(store)
+	})
+	window.WaitUntil(3*time.Second, func() bool { return client.playing.ID == "photo" })
+	window.Advance(100 * time.Millisecond)
+	if client.engine.slots[1].key != "" {
+		test.Fatal("viewing an image opened its neighboring video")
+	}
+	window.Post(func() { client.engine.lastSwitch = time.Time{} })
+	window.Settle()
+	window.Press("id:playback-controls >> role:button 下一项")
+	window.WaitUntil(3*time.Second, func() bool { return failure != nil })
+	if client.engine.loading.GetUntracked() || client.playing.ID != "photo" {
+		test.Fatal("failed video should stop loading and retain the previous picture")
+	}
+}
+
 func TestQueueFilterKeepsPlaybackAndOpensExactMatch(test *testing.T) {
 	client, window := navigationApp(test, false)
 	data := navigationImage(test)

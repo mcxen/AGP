@@ -163,6 +163,7 @@ func (client *app) installMenus() {
 				Label: "AcayFlower",
 				Items: []desktop.MenuItem{
 					{Label: "关于 AcayFlower", Role: desktop.MenuAbout},
+					{Label: "检查更新…", Icon: menuIcon(lucide.Download()), OnSelect: func() { client.checkForUpdates(false) }},
 					{Separator: true},
 					{Label: "设置…", Icon: menuIcon(lucide.Settings()), Shortcut: "mod+,", OnSelect: func() { client.show("sort") }},
 					{Separator: true},

@@ -84,6 +84,8 @@ jobs:
           fi
 
       - name: Build macOS (arm64, x64) and iOS/iPadOS Universal IPA
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
         run: |
           go tool nsgo build -version "${{ steps.ver.outputs.version }}" -target macos_arm64,macos_x64,ios
           ls -lh dist/releases
@@ -96,6 +98,7 @@ jobs:
             dist/releases/*.dmg
             dist/releases/*.ipa
             dist/releases/*.sha256
+            dist/releases/appcast-*.xml
             dist/releases/install.sh
 
   build-windows-linux:
@@ -122,6 +125,8 @@ jobs:
           fi
 
       - name: Build Windows (x64, arm64) and Linux (x64)
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
         run: |
           go tool nsgo build -version "${{ steps.ver.outputs.version }}" -target windows_x64,windows_arm64,linux_x64
           ls -lh dist/releases
@@ -137,6 +142,7 @@ jobs:
             dist/releases/*.tar.gz
             dist/releases/*.AppImage
             dist/releases/*.sha256
+            dist/releases/appcast-*.xml
             dist/releases/install.ps1
           if-no-files-found: ignore
 
@@ -182,6 +188,8 @@ jobs:
           fi
 
       - name: Build Android arm64 APK
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
         run: |
           go tool nsgo build -version "${{ steps.ver.outputs.version }}" -target android_arm64
           ls -lh dist/releases
@@ -193,6 +201,7 @@ jobs:
           path: |
             dist/releases/*.apk
             dist/releases/*.sha256
+            dist/releases/appcast-*.xml
 
   release:
     name: Publish Open GitHub Release

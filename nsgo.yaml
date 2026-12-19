@@ -27,6 +27,11 @@ dev:
 build:
   output: dist
   targets: [macos_arm64, macos_x64, windows_x64, windows_arm64, linux_x64, ios, ios_simulator, android_arm64]
+release:
+  github: mcxen/AGP
+updates:
+  key: /WU/7rt+odHxKERQSHUPQjywI0O3DDxZQLDEgSNE9Hk=
+  automatic: true
 apple:
   requires_full_screen: false
   info:
